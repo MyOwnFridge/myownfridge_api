@@ -34,7 +34,7 @@ class IngredientApiTests(APITestCase):
     def test_update_and_delete(self):
         item = Ingredient.objects.create(user=self.me, name="양파")
         response = self.client.patch(f"/api/ingredients/{item.id}/", {"quantity": "2.5"})
-        self.assertEqual(response.data["quantity"], "2.50")
+        self.assertEqual(response.json()["quantity"], 2.5)  # 글자가 아니라 숫자
         self.assertEqual(self.client.patch(f"/api/ingredients/{item.id}/", {"storage": "김치냉장고"}).status_code, 400)
         self.assertEqual(self.client.delete(f"/api/ingredients/{item.id}/").status_code, 204)
 

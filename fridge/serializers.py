@@ -8,3 +8,5 @@ class IngredientSerializer(serializers.ModelSerializer):
     class Meta:
         model = Ingredient
         fields = ["id", "name", "quantity", "unit", "expires_at", "storage", "created_at"]
+        # 수량을 "2.50" 같은 글자가 아니라 2.5 같은 숫자로 응답한다
+        extra_kwargs = {"quantity": {"coerce_to_string": False}}
