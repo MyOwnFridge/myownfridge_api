@@ -155,3 +155,34 @@ class RecipeApiTests(APITestCase):
         self.assertEqual(self.client.delete(f"/api/recipes/{self.recipe.id}/").status_code, 405)
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get("/api/recipes/").status_code, 401)
+
+
+class SignupApiTests(APITestCase):
+    def test_signup_then_login(self):
+        account = {"username": "kim", "password": "fridge-pass-77"}
+        response = self.client.post("/api/signup/", account)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(set(response.data), {"id", "username"})  # 비밀번호는 응답에 없다
+        user = User.objects.get(username="kim")
+        self.assertNotEqual(user.password, "fridge-pass-77")  # 해시로 저장
+        self.assertFalse(user.is_staff)  # 가입한 사람은 관리자 화면에 못 들어간다
+        tokens = self.client.post("/api/token/", account).data
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
+        self.assertEqual(self.client.get("/api/ingredients/").status_code, 200)
+
+    def test_rejects_bad_input(self):
+        User.objects.create_user("kim")
+        for data in [
+            {"username": "kim", "password": "fridge-pass-77"},  # 이미 있는 아이디
+            {"username": "lee", "password": "1234"},  # 짧고 숫자뿐
+            {"username": "lee", "password": "password"},  # 너무 흔함
+            {"username": "lee"},  # 비밀번호 없음
+            {"username": "", "password": "fridge-pass-77"},
+        ]:
+            self.assertEqual(self.client.post("/api/signup/", data).status_code, 400, data)
+        self.assertEqual(User.objects.count(), 1)
+
+    def test_works_with_stale_token_header(self):
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer 만료된-토큰")
+        response = self.client.post("/api/signup/", {"username": "kim", "password": "fridge-pass-77"})
+        self.assertEqual(response.status_code, 201)

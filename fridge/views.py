@@ -1,4 +1,4 @@
-from rest_framework import viewsets
+from rest_framework import generics, viewsets
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from .models import Ingredient, Recipe, ShoppingItem
 from .serializers import (
     IngredientSerializer, RecipeDetailSerializer, RecipeListSerializer, ShoppingItemSerializer,
+    SignupSerializer,
 )
 
 
@@ -14,6 +15,14 @@ from .serializers import (
 def health(request):
     """프론트에서 백엔드 연결을 확인하는 용도"""
     return Response({"status": "ok"})
+
+
+class SignupView(generics.CreateAPIView):
+    """POST /api/signup/ 회원가입. 아직 계정이 없으니 로그인 없이 연다"""
+
+    serializer_class = SignupSerializer
+    permission_classes = [AllowAny]
+    authentication_classes = []  # 오래된 토큰이 헤더에 남아 있어도 가입은 되게 토큰을 읽지 않는다
 
 
 class MyDataViewSet(viewsets.ModelViewSet):
