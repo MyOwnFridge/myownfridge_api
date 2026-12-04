@@ -1,3 +1,46 @@
-from django.test import TestCase
+from django.contrib.auth.models import User
+from rest_framework.test import APITestCase
 
-# Create your tests here.
+from .models import Ingredient
+
+
+class IngredientApiTests(APITestCase):
+    def setUp(self):
+        self.me = User.objects.create_user("me", password="fridge-pass-77")
+        self.other = User.objects.create_user("other")
+        self.client.force_authenticate(self.me)
+
+    def test_login_required(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get("/api/ingredients/").status_code, 401)
+
+    def test_jwt_login_then_create_and_list(self):
+        self.client.force_authenticate(None)
+        login = self.client.post("/api/token/", {"username": "me", "password": "fridge-pass-77"})
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
+        for name, expires_at in [("계란", "2026-12-10"), ("소금", None), ("두부", "2026-12-05")]:
+            data = {"name": name, "quantity": 1, "unit": "개", "storage": "냉장"}
+            if expires_at:
+                data["expires_at"] = expires_at
+            self.assertEqual(self.client.post("/api/ingredients/", data).status_code, 201)
+        names = [row["name"] for row in self.client.get("/api/ingredients/").data]
+        self.assertEqual(names, ["두부", "계란", "소금"])  # 유통기한 가까운 순, 없는 것은 맨 뒤
+        self.assertTrue(all(i.user == self.me for i in Ingredient.objects.all()))
+
+    def test_user_in_request_is_ignored(self):
+        self.client.post("/api/ingredients/", {"name": "우유", "user": self.other.id})
+        self.assertEqual(Ingredient.objects.get().user, self.me)
+
+    def test_update_and_delete(self):
+        item = Ingredient.objects.create(user=self.me, name="양파")
+        response = self.client.patch(f"/api/ingredients/{item.id}/", {"quantity": "2.5"})
+        self.assertEqual(response.data["quantity"], "2.50")
+        self.assertEqual(self.client.patch(f"/api/ingredients/{item.id}/", {"storage": "김치냉장고"}).status_code, 400)
+        self.assertEqual(self.client.delete(f"/api/ingredients/{item.id}/").status_code, 204)
+
+    def test_other_users_ingredient_is_404(self):
+        item = Ingredient.objects.create(user=self.other, name="우유")
+        self.assertEqual(self.client.get("/api/ingredients/").data, [])
+        self.assertEqual(self.client.patch(f"/api/ingredients/{item.id}/", {"name": "x"}).status_code, 404)
+        self.assertEqual(self.client.delete(f"/api/ingredients/{item.id}/").status_code, 404)
+        self.assertTrue(Ingredient.objects.filter(id=item.id, name="우유").exists())
