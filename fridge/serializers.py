@@ -1,4 +1,6 @@
 """시리얼라이저: DB 데이터를 JSON으로 바꾸고, 받은 JSON이 올바른지 검사한다"""
+from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
 from .models import Ingredient, Recipe, RecipeIngredient, ShoppingItem
@@ -40,3 +42,15 @@ class RecipeDetailSerializer(serializers.ModelSerializer):
         fields = RecipeListSerializer.Meta.fields + [
             "method", "calories", "servings", "summary", "ingredients_text", "steps", "tip",
         ]
+
+
+class SignupSerializer(serializers.ModelSerializer):
+    # 비밀번호는 받기만 하고 응답에는 넣지 않는다. 너무 짧거나 흔한 비밀번호는 거절한다
+    password = serializers.CharField(write_only=True, validators=[validate_password])
+
+    class Meta:
+        model = User
+        fields = ["id", "username", "password"]  # 같은 아이디가 이미 있으면 자동으로 거절된다
+
+    def create(self, validated_data):
+        return User.objects.create_user(**validated_data)  # 비밀번호를 그대로 두지 않고 해시로 바꿔 저장
