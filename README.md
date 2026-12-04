@@ -40,6 +40,18 @@ PostgreSQL에 DB를 하나 만든다 (pgAdmin 또는 아래 명령, 비밀번호
 
 `loaddata`는 한 번만 실행한다. 다시 실행하면 재료가 중복되고 demo 비밀번호가 초기화된다.
 
+### 레시피 넣기
+
+`.env`에 레시피 API 인증키를 넣고 실행한다. 다시 실행하면 최신 내용으로 갱신된다 (1~2분).
+
+```powershell
+.venv\Scripts\python manage.py import_recipes
+```
+
+- `FOOD_API_KEY`: [식품안전나라](https://www.foodsafetykorea.go.kr/api/openApiInfo.do?svc_no=COOKRCP01) 조리식품 레시피 DB
+- `MAFRA_API_KEY`: [농식품 공공데이터포털](https://data.mafra.go.kr/apply/indexApiPrcuseReqst.do) 레시피 기본정보·재료정보·과정정보 3개 신청, 신청할 때 내 PC의 공인 IP를 적는다
+- 키가 비어 있으면 그 레시피만 건너뛴다. 두 곳에 이름이 같은 요리는 사진이 있는 식약처 것만 넣는다
+
 ## API 규칙
 
 - 주소는 `/api/...` 로 시작한다.
