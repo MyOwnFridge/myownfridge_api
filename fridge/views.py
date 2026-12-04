@@ -3,8 +3,10 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .models import Ingredient, ShoppingItem
-from .serializers import IngredientSerializer, ShoppingItemSerializer
+from .models import Ingredient, Recipe, ShoppingItem
+from .serializers import (
+    IngredientSerializer, RecipeDetailSerializer, RecipeListSerializer, ShoppingItemSerializer,
+)
 
 
 @api_view(["GET"])
@@ -38,3 +40,12 @@ class ShoppingItemViewSet(MyDataViewSet):
     queryset = ShoppingItem.objects.all()  # 정렬은 모델에 정한 안 산 것 먼저
     serializer_class = ShoppingItemSerializer
     http_method_names = ["get", "post", "patch", "head", "options"]
+
+
+class RecipeViewSet(viewsets.ReadOnlyModelViewSet):
+    """GET /api/recipes/ (목록), GET /api/recipes/<id>/ (상세). 레시피는 모두가 같이 보므로 사용자로 거르지 않는다"""
+
+    queryset = Recipe.objects.prefetch_related("ingredients")  # 재료를 레시피마다 따로 읽지 않고 한 번에 읽는다
+
+    def get_serializer_class(self):
+        return RecipeListSerializer if self.action == "list" else RecipeDetailSerializer

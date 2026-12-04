@@ -6,5 +6,6 @@ from . import views
 router = SimpleRouter()
 router.register("ingredients", views.IngredientViewSet)
 router.register("shopping-items", views.ShoppingItemViewSet)
+router.register("recipes", views.RecipeViewSet)
 
 urlpatterns = router.urls

@@ -1,7 +1,14 @@
+import json
+from io import BytesIO
+from unittest.mock import patch
+
 from django.contrib.auth.models import User
+from django.core.management.base import CommandError
 from rest_framework.test import APITestCase
 
-from .models import Ingredient, ShoppingItem
+from .management.commands import import_recipes
+from .models import Ingredient, Recipe, ShoppingItem
+from .recipe_parser import normalize, parse_ingredients
 
 
 class IngredientApiTests(APITestCase):
@@ -72,3 +79,79 @@ class ShoppingItemApiTests(APITestCase):
         self.assertEqual(self.client.patch(f"/api/shopping-items/{item.id}/", {"checked": True}).status_code, 404)
         item.refresh_from_db()
         self.assertFalse(item.checked)
+
+
+class RecipeParserTests(APITestCase):
+    def test_parse(self):
+        text = "계란찜\n계란 30g(1/2개), 다진 마늘(5g)\n●양념장 : 저염간장 3g, 참깨 약간<br>닭고기(가슴살, 200g)"
+        self.assertEqual(parse_ingredients(text), {
+            "달걀": "30g(1/2개)", "마늘": "(5g)", "간장": "3g", "참깨": "약간", "닭고기": "(가슴살, 200g)",
+        })
+
+    def test_normalize(self):
+        self.assertEqual(normalize(" 다진  대파 "), "대파")
+        self.assertEqual(normalize("다진"), "다진")
+
+
+class ImportRecipesTests(APITestCase):
+    def test_mafra_joins_three_tables_and_skips_same_title(self):
+        Recipe.objects.create(source_id="1", title="식약처 레시피")
+        tables = {
+            import_recipes.MAFRA_RECIPES: [
+                {"RECIPE_ID": 1, "RECIPE_NM_KO": "나물비빔밥", "TY_NM": "밥", "CALORIE": "580Kcal",
+                 "COOKING_TIME": "60분", "LEVEL_NM": "보통", "QNT": "4인분", "SUMRY": None},
+                {"RECIPE_ID": 2, "RECIPE_NM_KO": "식약처레시피"}],  # 이름이 같아 넣지 않는다
+            import_recipes.MAFRA_INGREDIENTS: [
+                {"RECIPE_ID": 1, "IRDNT_NM": "쌀", "IRDNT_CPCTY": "4컵"},
+                {"RECIPE_ID": 1, "IRDNT_NM": "계란", "IRDNT_CPCTY": None},
+                {"RECIPE_ID": 1, "IRDNT_NM": "소금,후추", "IRDNT_CPCTY": "약간"},
+                {"RECIPE_ID": 1, "IRDNT_NM": "[양념]쇠고기(안심)", "IRDNT_CPCTY": "50g"},
+                {"RECIPE_ID": 2, "IRDNT_NM": "팥", "IRDNT_CPCTY": "1컵"}],
+            import_recipes.MAFRA_STEPS: [
+                {"RECIPE_ID": 1, "COOKING_NO": 2, "COOKING_DC": "비빈다."},
+                {"RECIPE_ID": 1, "COOKING_NO": 1, "COOKING_DC": "밥을 짓는다."}],
+        }
+        with patch.object(import_recipes, "fetch_all", lambda url, key, name: tables[name]):
+            import_recipes.import_mafra("key")
+            import_recipes.import_mafra("key")  # 두 번 실행해도 중복되지 않는다
+        self.assertEqual(Recipe.objects.count(), 2)
+        recipe = Recipe.objects.get(source_id="mafra-1")
+        self.assertEqual(dict(recipe.ingredients.values_list("name", "amount")), {
+            "쌀": "4컵", "달걀": "", "소금": "약간", "후춧가루": "약간", "소고기": "50g"})
+        self.assertEqual(recipe.steps, ["1. 밥을 짓는다.", "2. 비빈다."])
+        self.assertEqual((recipe.calories, recipe.cooking_time, recipe.summary), ("580", "60분", ""))
+
+    def test_fetch_all_pages_and_rejects_partial_data(self):
+        def fake_api(available):
+            def urlopen(url, timeout):
+                start, end = map(int, url.split("/")[-2:])
+                self.assertLessEqual(end - start, 1000)  # 한 번에 최대 1000건
+                rows = list(range(start, min(end, available) + 1))
+                return BytesIO(json.dumps({"G": {
+                    "totalCnt": 6104, "result": {"code": "INFO-000"}, "row": rows}}).encode())
+            return patch.object(import_recipes, "urlopen", urlopen)
+
+        with fake_api(6104):
+            rows = import_recipes.fetch_all(import_recipes.MAFRA_URL, "key", "G")
+        self.assertEqual(rows, list(range(1, 6105)))
+        with fake_api(5000), self.assertRaises(CommandError):
+            import_recipes.fetch_all(import_recipes.MAFRA_URL, "key", "G")
+
+
+class RecipeApiTests(APITestCase):
+    def setUp(self):
+        self.client.force_authenticate(User.objects.create_user("me"))
+        self.recipe = Recipe.objects.create(source_id="1", title="두부구이", steps=["1. 굽는다."])
+        self.recipe.ingredients.create(name="두부", amount="1모")
+
+    def test_list_and_detail(self):
+        rows = self.client.get("/api/recipes/").data
+        self.assertEqual(rows[0]["ingredients"], [{"name": "두부", "amount": "1모"}])
+        detail = self.client.get(f"/api/recipes/{self.recipe.id}/").data
+        self.assertEqual((detail["title"], detail["steps"]), ("두부구이", ["1. 굽는다."]))
+
+    def test_read_only_and_login_required(self):
+        self.assertEqual(self.client.post("/api/recipes/", {"title": "x"}).status_code, 405)
+        self.assertEqual(self.client.delete(f"/api/recipes/{self.recipe.id}/").status_code, 405)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get("/api/recipes/").status_code, 401)

@@ -39,3 +39,39 @@ class ShoppingItem(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class Recipe(models.Model):
+    """공공 API(식약처, 농식품부)에서 가져온 레시피. import_recipes 명령으로 채운다"""
+
+    source_id = models.CharField("원본 번호", max_length=20, unique=True)  # 농식품부는 "mafra-1" 형태
+    title = models.CharField("요리명", max_length=100)
+    category = models.CharField("종류", max_length=20, blank=True)
+    method = models.CharField("조리법", max_length=20, blank=True)
+    image_url = models.URLField("사진", blank=True)  # 농식품부 레시피는 사진이 없다
+    calories = models.CharField("열량(kcal)", max_length=20, blank=True)
+    # 아래 4개는 농식품부 레시피에만 있다
+    cooking_time = models.CharField("조리 시간", max_length=20, blank=True)
+    level = models.CharField("난이도", max_length=20, blank=True)
+    servings = models.CharField("분량", max_length=20, blank=True)
+    summary = models.TextField("요약 설명", blank=True)
+    ingredients_text = models.TextField("재료 원문", blank=True)
+    steps = models.JSONField("조리 순서", default=list)
+    tip = models.TextField("조리 팁", blank=True)
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self):
+        return self.title
+
+
+class RecipeIngredient(models.Model):
+    """레시피에 필요한 재료 하나. name은 '다진 마늘'→'마늘'처럼 정리된 이름"""
+
+    recipe = models.ForeignKey(Recipe, on_delete=models.CASCADE, related_name="ingredients")
+    name = models.CharField("재료명", max_length=50, db_index=True)
+    amount = models.CharField("양", max_length=200, blank=True)
+
+    def __str__(self):
+        return f"{self.name} {self.amount}"
