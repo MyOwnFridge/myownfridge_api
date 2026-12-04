@@ -3,8 +3,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .models import Ingredient
-from .serializers import IngredientSerializer
+from .models import Ingredient, ShoppingItem
+from .serializers import IngredientSerializer, ShoppingItemSerializer
 
 
 @api_view(["GET"])
@@ -30,3 +30,11 @@ class IngredientViewSet(MyDataViewSet):
     queryset = Ingredient.objects.all()  # 정렬은 모델에 정한 유통기한 가까운 순
     serializer_class = IngredientSerializer
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+
+
+class ShoppingItemViewSet(MyDataViewSet):
+    """GET·POST /api/shopping-items/, PATCH /api/shopping-items/<id>/ (체크/해제)"""
+
+    queryset = ShoppingItem.objects.all()  # 정렬은 모델에 정한 안 산 것 먼저
+    serializer_class = ShoppingItemSerializer
+    http_method_names = ["get", "post", "patch", "head", "options"]

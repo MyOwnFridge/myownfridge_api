@@ -5,5 +5,6 @@ from . import views
 # 라우터: 뷰셋 하나로 목록 주소(/ingredients/)와 하나짜리 주소(/ingredients/<id>/)를 만들어 준다
 router = SimpleRouter()
 router.register("ingredients", views.IngredientViewSet)
+router.register("shopping-items", views.ShoppingItemViewSet)
 
 urlpatterns = router.urls

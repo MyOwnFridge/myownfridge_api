@@ -1,7 +1,7 @@
 from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
-from .models import Ingredient
+from .models import Ingredient, ShoppingItem
 
 
 class IngredientApiTests(APITestCase):
@@ -44,3 +44,31 @@ class IngredientApiTests(APITestCase):
         self.assertEqual(self.client.patch(f"/api/ingredients/{item.id}/", {"name": "x"}).status_code, 404)
         self.assertEqual(self.client.delete(f"/api/ingredients/{item.id}/").status_code, 404)
         self.assertTrue(Ingredient.objects.filter(id=item.id, name="우유").exists())
+
+
+class ShoppingItemApiTests(APITestCase):
+    def setUp(self):
+        self.me = User.objects.create_user("me")
+        self.other = User.objects.create_user("other")
+        self.client.force_authenticate(self.me)
+
+    def test_create_check_and_list(self):
+        for name in ["대파", "우유"]:
+            self.assertEqual(self.client.post("/api/shopping-items/", {"name": name}).status_code, 201)
+        milk = ShoppingItem.objects.get(name="우유")
+        response = self.client.patch(f"/api/shopping-items/{milk.id}/", {"checked": True})
+        self.assertTrue(response.data["checked"])
+        rows = self.client.get("/api/shopping-items/").data
+        self.assertEqual([(r["name"], r["checked"]) for r in rows], [("대파", False), ("우유", True)])
+        self.assertTrue(all(i.user == self.me for i in ShoppingItem.objects.all()))
+
+    def test_delete_is_not_offered(self):
+        item = ShoppingItem.objects.create(user=self.me, name="대파")
+        self.assertEqual(self.client.delete(f"/api/shopping-items/{item.id}/").status_code, 405)
+
+    def test_other_users_item_is_404(self):
+        item = ShoppingItem.objects.create(user=self.other, name="우유")
+        self.assertEqual(self.client.get("/api/shopping-items/").data, [])
+        self.assertEqual(self.client.patch(f"/api/shopping-items/{item.id}/", {"checked": True}).status_code, 404)
+        item.refresh_from_db()
+        self.assertFalse(item.checked)
