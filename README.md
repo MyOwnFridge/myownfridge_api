@@ -31,6 +31,15 @@ PostgreSQL에 DB를 하나 만든다 (pgAdmin 또는 아래 명령, 비밀번호
 - http://localhost:8000/api/health/ → `{"status": "ok"}` 이면 성공
 - http://localhost:8000/admin/ → 관리자 화면 (데이터 직접 보기·넣기)
 
+### 테스트 데이터 넣기
+
+```powershell
+.venv\Scripts\python manage.py loaddata sample          # demo 계정과 재료·장보기 예시
+.venv\Scripts\python manage.py changepassword demo      # demo로 로그인하려면 비밀번호 정하기
+```
+
+`loaddata`는 한 번만 실행한다. 다시 실행하면 재료가 중복되고 demo 비밀번호가 초기화된다.
+
 ## API 규칙
 
 - 주소는 `/api/...` 로 시작한다.

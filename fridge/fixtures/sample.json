@@ -1,0 +1,101 @@
+[
+  {
+    "model": "auth.user",
+    "fields": {
+      "username": "demo",
+      "password": "!"
+    }
+  },
+  {
+    "model": "fridge.ingredient",
+    "fields": {
+      "user": [
+        "demo"
+      ],
+      "name": "계란",
+      "quantity": "10",
+      "unit": "개",
+      "expires_at": "2026-12-10",
+      "storage": "냉장",
+      "created_at": "2026-12-03T00:00:00+09:00"
+    }
+  },
+  {
+    "model": "fridge.ingredient",
+    "fields": {
+      "user": [
+        "demo"
+      ],
+      "name": "두부",
+      "quantity": "1",
+      "unit": "모",
+      "expires_at": "2026-12-05",
+      "storage": "냉장",
+      "created_at": "2026-12-03T00:00:00+09:00"
+    }
+  },
+  {
+    "model": "fridge.ingredient",
+    "fields": {
+      "user": [
+        "demo"
+      ],
+      "name": "만두",
+      "quantity": "1",
+      "unit": "봉지",
+      "expires_at": "2027-03-01",
+      "storage": "냉동",
+      "created_at": "2026-12-03T00:00:00+09:00"
+    }
+  },
+  {
+    "model": "fridge.ingredient",
+    "fields": {
+      "user": [
+        "demo"
+      ],
+      "name": "양파",
+      "quantity": "3",
+      "unit": "개",
+      "expires_at": "2026-12-20",
+      "storage": "실온",
+      "created_at": "2026-12-03T00:00:00+09:00"
+    }
+  },
+  {
+    "model": "fridge.ingredient",
+    "fields": {
+      "user": [
+        "demo"
+      ],
+      "name": "소금",
+      "quantity": "1",
+      "unit": "봉지",
+      "expires_at": null,
+      "storage": "실온",
+      "created_at": "2026-12-03T00:00:00+09:00"
+    }
+  },
+  {
+    "model": "fridge.shoppingitem",
+    "fields": {
+      "user": [
+        "demo"
+      ],
+      "name": "대파",
+      "checked": false,
+      "created_at": "2026-12-03T00:00:00+09:00"
+    }
+  },
+  {
+    "model": "fridge.shoppingitem",
+    "fields": {
+      "user": [
+        "demo"
+      ],
+      "name": "우유",
+      "checked": true,
+      "created_at": "2026-12-03T00:00:00+09:00"
+    }
+  }
+]
