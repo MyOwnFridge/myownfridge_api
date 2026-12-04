@@ -7,7 +7,7 @@ from django.core.management.base import CommandError
 from rest_framework.test import APITestCase
 
 from .management.commands import import_recipes
-from .models import Ingredient, Recipe, ShoppingItem
+from .models import Ingredient, Recipe, RecipeFavorite, ShoppingItem
 from .recipe_parser import normalize, parse_ingredients
 
 
@@ -186,3 +186,43 @@ class SignupApiTests(APITestCase):
         self.client.credentials(HTTP_AUTHORIZATION="Bearer 만료된-토큰")
         response = self.client.post("/api/signup/", {"username": "kim", "password": "fridge-pass-77"})
         self.assertEqual(response.status_code, 201)
+
+
+class RecipeFavoriteApiTests(APITestCase):
+    def setUp(self):
+        self.me = User.objects.create_user("me")
+        self.other = User.objects.create_user("other")
+        self.client.force_authenticate(self.me)
+        self.tofu = Recipe.objects.create(source_id="1", title="두부구이")
+        self.tofu.ingredients.create(name="두부", amount="1모")
+        self.egg = Recipe.objects.create(source_id="2", title="달걀찜")
+
+    def favorite(self, recipe, method="post"):
+        return getattr(self.client, method)(f"/api/recipes/{recipe.id}/favorite/").status_code
+
+    def test_favorite_list_and_unfavorite(self):
+        for recipe in [self.tofu, self.egg, self.tofu]:  # 같은 레시피를 두 번 눌러도 하나만
+            self.assertEqual(self.favorite(recipe), 201)
+        rows = self.client.get("/api/favorites/").data
+        self.assertEqual([r["title"] for r in rows], ["달걀찜", "두부구이"])  # 최근 찜한 것 먼저
+        self.assertEqual(rows[1]["ingredients"], [{"name": "두부", "amount": "1모"}])  # 레시피 목록과 같은 모양
+        self.assertEqual(set(rows[0]), set(self.client.get("/api/recipes/").data[0]))
+        self.assertEqual(self.favorite(self.tofu, "delete"), 204)
+        self.assertEqual([r["id"] for r in self.client.get("/api/favorites/").data], [self.egg.id])
+
+    def test_missing_recipe(self):
+        self.assertEqual(self.client.post("/api/recipes/99999/favorite/").status_code, 404)
+        self.assertEqual(self.client.delete("/api/recipes/99999/favorite/").status_code, 404)
+
+    def test_only_my_favorites(self):
+        RecipeFavorite.objects.create(user=self.other, recipe=self.tofu)
+        self.assertEqual(self.client.get("/api/favorites/").data, [])  # 남의 찜은 안 보인다
+        self.favorite(self.tofu, "delete")
+        self.assertTrue(RecipeFavorite.objects.filter(user=self.other).exists())  # 남의 찜은 그대로
+        self.favorite(self.tofu)  # 다른 사람과 같은 레시피를 찜해도 된다, 목록에 한 번만
+        self.assertEqual([r["id"] for r in self.client.get("/api/favorites/").data], [self.tofu.id])
+
+    def test_login_required(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get("/api/favorites/").status_code, 401)
+        self.assertEqual(self.favorite(self.tofu), 401)

@@ -1,9 +1,9 @@
 from rest_framework import generics, viewsets
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .models import Ingredient, Recipe, ShoppingItem
+from .models import Ingredient, Recipe, RecipeFavorite, ShoppingItem
 from .serializers import (
     IngredientSerializer, RecipeDetailSerializer, RecipeListSerializer, ShoppingItemSerializer,
     SignupSerializer,
@@ -58,3 +58,27 @@ class RecipeViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_serializer_class(self):
         return RecipeListSerializer if self.action == "list" else RecipeDetailSerializer
+
+    @action(detail=True, methods=["post", "delete"])
+    def favorite(self, request, pk=None):
+        """POST /api/recipes/<id>/favorite/ 찜, DELETE 같은 주소로 찜 해제"""
+        recipe = self.get_object()  # 없는 레시피면 404
+        if request.method == "POST":
+            # 이미 찜한 레시피를 또 눌러도 오류 없이 하나만 남긴다
+            RecipeFavorite.objects.get_or_create(user=request.user, recipe=recipe)
+            return Response({"favorited": True}, status=201)
+        RecipeFavorite.objects.filter(user=request.user, recipe=recipe).delete()
+        return Response(status=204)
+
+
+class FavoriteListView(generics.ListAPIView):
+    """GET /api/favorites/ 내가 찜한 레시피 목록. 레시피 목록과 같은 모양, 최근 찜한 순"""
+
+    serializer_class = RecipeListSerializer
+
+    def get_queryset(self):
+        return (
+            Recipe.objects.filter(favorites__user=self.request.user)
+            .order_by("-favorites__created_at", "-favorites__id")
+            .prefetch_related("ingredients")
+        )

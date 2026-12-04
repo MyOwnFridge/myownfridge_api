@@ -1,3 +1,4 @@
+from django.urls import path
 from rest_framework.routers import SimpleRouter
 
 from . import views
@@ -8,4 +9,6 @@ router.register("ingredients", views.IngredientViewSet)
 router.register("shopping-items", views.ShoppingItemViewSet)
 router.register("recipes", views.RecipeViewSet)
 
-urlpatterns = router.urls
+urlpatterns = router.urls + [
+    path("favorites/", views.FavoriteListView.as_view()),
+]

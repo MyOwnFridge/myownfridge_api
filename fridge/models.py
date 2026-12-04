@@ -75,3 +75,18 @@ class RecipeIngredient(models.Model):
 
     def __str__(self):
         return f"{self.name} {self.amount}"
+
+
+class RecipeFavorite(models.Model):
+    """사용자가 찜한 레시피. 마이페이지 "저장한 레시피"에 모아 보여 준다"""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    recipe = models.ForeignKey(Recipe, on_delete=models.CASCADE, related_name="favorites")
+    created_at = models.DateTimeField("찜한 시각", auto_now_add=True)
+
+    class Meta:
+        # 한 사람이 같은 레시피를 두 번 찜할 수 없다
+        constraints = [models.UniqueConstraint(fields=["user", "recipe"], name="unique_recipe_favorite")]
+
+    def __str__(self):
+        return f"{self.user} - {self.recipe}"
