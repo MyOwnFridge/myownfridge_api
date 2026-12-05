@@ -9,7 +9,7 @@ from rest_framework.test import APITestCase
 
 from .management.commands import import_recipes
 from .models import Ingredient, Recipe, RecipeFavorite, ShoppingItem
-from .recipe_parser import normalize, parse_ingredients
+from .recipe_parser import guess_cuisine, normalize, parse_ingredients
 
 
 class IngredientApiTests(APITestCase):
@@ -110,6 +110,14 @@ class RecipeParserTests(APITestCase):
             "달걀": "30g(1/2개)", "마늘": "(5g)", "간장": "3g", "참깨": "약간", "닭고기": "(가슴살, 200g)",
         })
 
+    def test_guess_cuisine(self):
+        for title, cuisine in [
+            ("된장찌개", "한식"), ("토마토김치찌개", "한식"), ("두릅 샐러드", "한식"), ("불고기덮밥", "한식"),
+            ("까르보나라뇨끼", "양식"), ("함박스테이크", "양식"), ("단호박 스프", "양식"),
+            ("샐러드돈가스", "일식"), ("미역 미소국", "일식"), ("채소롤초밥", "일식"),
+        ]:
+            self.assertEqual(guess_cuisine(title), cuisine, title)
+
     def test_normalize(self):
         self.assertEqual(normalize(" 다진  대파 "), "대파")
         self.assertEqual(normalize("다진"), "다진")
@@ -121,8 +129,11 @@ class ImportRecipesTests(APITestCase):
         tables = {
             import_recipes.MAFRA_RECIPES: [
                 {"RECIPE_ID": 1, "RECIPE_NM_KO": "나물비빔밥", "TY_NM": "밥", "CALORIE": "580Kcal",
-                 "COOKING_TIME": "60분", "LEVEL_NM": "보통", "QNT": "4인분", "SUMRY": None},
-                {"RECIPE_ID": 2, "RECIPE_NM_KO": "식약처레시피"}],  # 이름이 같아 넣지 않는다
+                 "COOKING_TIME": "60분", "LEVEL_NM": "보통", "QNT": "4인분", "SUMRY": None, "NATION_NM": "한식"},
+                {"RECIPE_ID": 2, "RECIPE_NM_KO": "식약처레시피"},  # 이름이 같아 넣지 않는다
+                *[{"RECIPE_ID": n, "RECIPE_NM_KO": f"요리{n}", "TY_NM": None, "CALORIE": None, "COOKING_TIME": None,
+                   "LEVEL_NM": None, "QNT": None, "SUMRY": None, "NATION_NM": nation}
+                  for n, nation in [(3, "이탈리아"), (4, "일본"), (5, "중국"), (6, "서양")]]],
             import_recipes.MAFRA_INGREDIENTS: [
                 {"RECIPE_ID": 1, "IRDNT_NM": "쌀", "IRDNT_CPCTY": "4컵"},
                 {"RECIPE_ID": 1, "IRDNT_NM": "계란", "IRDNT_CPCTY": None},
@@ -136,7 +147,9 @@ class ImportRecipesTests(APITestCase):
         with patch.object(import_recipes, "fetch_all", lambda url, key, name: tables[name]):
             import_recipes.import_mafra("key")
             import_recipes.import_mafra("key")  # 두 번 실행해도 중복되지 않는다
-        self.assertEqual(Recipe.objects.count(), 2)
+        self.assertEqual(Recipe.objects.count(), 6)
+        self.assertEqual(dict(Recipe.objects.filter(source_id__startswith="mafra-").values_list("source_id", "cuisine")), {
+            "mafra-1": "한식", "mafra-3": "양식", "mafra-4": "일식", "mafra-5": "기타", "mafra-6": "양식"})
         recipe = Recipe.objects.get(source_id="mafra-1")
         self.assertEqual(dict(recipe.ingredients.values_list("name", "amount")), {
             "쌀": "4컵", "달걀": "", "소금": "약간", "후춧가루": "약간", "소고기": "50g"})
@@ -159,6 +172,15 @@ class ImportRecipesTests(APITestCase):
         with fake_api(5000), self.assertRaises(CommandError):
             import_recipes.fetch_all(import_recipes.MAFRA_URL, "key", "G")
 
+    def test_food_safety_cuisine_from_title(self):
+        row = {"RCP_SEQ": "1", "RCP_PAT2": "일품", "RCP_WAY2": "끓이기", "ATT_FILE_NO_MAIN": "", "INFO_ENG": "",
+               "RCP_PARTS_DTLS": "", "RCP_NA_TIP": "", **{f"MANUAL{n:02}": "" for n in range(1, 21)}}
+        rows = [{**row, "RCP_SEQ": str(n), "RCP_NM": title}
+                for n, title in enumerate(["된장찌개", "토마토스프파스타", "와사비 연어초밥"])]
+        with patch.object(import_recipes, "fetch_all", lambda url, key, name: rows):
+            import_recipes.import_food_safety("key")
+        self.assertEqual(list(Recipe.objects.values_list("cuisine", flat=True)), ["한식", "양식", "일식"])
+
 
 class RecipeApiTests(APITestCase):
     def setUp(self):
@@ -171,6 +193,15 @@ class RecipeApiTests(APITestCase):
         self.assertEqual(rows[0]["ingredients"], [{"name": "두부", "amount": "1모"}])
         detail = self.client.get(f"/api/recipes/{self.recipe.id}/").data
         self.assertEqual((detail["title"], detail["steps"]), ("두부구이", ["1. 굽는다."]))
+
+    def test_cuisine_filter(self):
+        Recipe.objects.filter(id=self.recipe.id).update(cuisine="한식")
+        Recipe.objects.create(source_id="2", title="크림파스타", cuisine="양식")
+        self.assertEqual(self.client.get(f"/api/recipes/{self.recipe.id}/").data["cuisine"], "한식")
+        self.assertEqual(len(self.client.get("/api/recipes/").data), 2)
+        rows = self.client.get("/api/recipes/", {"cuisine": "양식"}).data
+        self.assertEqual([(r["title"], r["cuisine"]) for r in rows], [("크림파스타", "양식")])
+        self.assertEqual(self.client.get("/api/recipes/", {"cuisine": "중식"}).data, [])
 
     def test_read_only_and_login_required(self):
         self.assertEqual(self.client.post("/api/recipes/", {"title": "x"}).status_code, 405)
