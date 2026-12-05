@@ -20,10 +20,15 @@ class RecipeAdmin(admin.ModelAdmin):
     inlines = [RecipeIngredientInline]  # 레시피 화면 안에서 재료도 같이 보기
 
 
-@admin.register(RecipeFavorite, RecipeView)
+@admin.register(RecipeFavorite)
 class RecipeFavoriteAdmin(admin.ModelAdmin):
-    list_display = ["user", "recipe"]
+    list_display = ["user", "recipe", "created_at"]
     raw_id_fields = ["recipe"]  # 레시피 1,600여 개를 선택 목록으로 펼치지 않고 번호로 고른다
+
+
+@admin.register(RecipeView)
+class RecipeViewAdmin(RecipeFavoriteAdmin):
+    list_display = ["user", "recipe", "viewed_at"]
 
 
 @admin.register(RecipeReaction)
