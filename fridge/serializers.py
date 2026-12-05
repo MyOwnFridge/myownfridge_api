@@ -28,22 +28,30 @@ class RecipeIngredientSerializer(serializers.ModelSerializer):
 
 class RecipeListSerializer(serializers.ModelSerializer):
     ingredients = RecipeIngredientSerializer(many=True)
+    # 아래 두 값은 views.with_reactions 가 레시피를 읽을 때 같이 계산해 붙인다
+    like_score = serializers.IntegerField(read_only=True)  # 좋아요 수 - 싫어요 수
+    my_reaction = serializers.IntegerField(read_only=True, allow_null=True)  # 내 반응 1, -1, 없으면 null
 
     class Meta:
         model = Recipe
         fields = [
-            "id", "title", "image_url", "category", "cuisine", "cooking_time", "level", "view_count", "ingredients",
+            "id", "title", "image_url", "category", "cuisine", "cooking_time", "level", "view_count",
+            "like_score", "my_reaction", "ingredients",
         ]
 
 
-class RecipeDetailSerializer(serializers.ModelSerializer):
-    ingredients = RecipeIngredientSerializer(many=True)
+class RecipeDetailSerializer(RecipeListSerializer):
+    """목록에 나오는 칸(점수·내 반응 포함)에 조리 순서 등 상세 칸을 더한다"""
 
     class Meta:
         model = Recipe
         fields = RecipeListSerializer.Meta.fields + [
             "method", "calories", "servings", "summary", "ingredients_text", "steps", "tip",
         ]
+
+
+class ReactionSerializer(serializers.Serializer):
+    value = serializers.ChoiceField(choices=[1, -1])  # 1=좋아요, -1=싫어요. 다른 값은 400
 
 
 class SignupSerializer(serializers.ModelSerializer):

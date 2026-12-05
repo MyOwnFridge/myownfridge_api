@@ -1,14 +1,26 @@
-from django.db.models import F
+from django.db.models import F, OuterRef, Subquery, Sum
+from django.db.models.functions import Coalesce
 from rest_framework import generics, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .models import Ingredient, Recipe, RecipeFavorite, RecipeView, ShoppingItem
+from .models import Ingredient, Recipe, RecipeFavorite, RecipeReaction, RecipeView, ShoppingItem
 from .serializers import (
-    IngredientSerializer, RecipeDetailSerializer, RecipeListSerializer, ShoppingItemSerializer,
+    IngredientSerializer, ReactionSerializer, RecipeDetailSerializer, RecipeListSerializer, ShoppingItemSerializer,
     SignupSerializer,
 )
+
+
+def with_reactions(recipes, user):
+    """레시피마다 점수(like_score)와 내 반응(my_reaction)을 붙인다.
+    레시피를 하나씩 세지 않고 레시피를 읽는 쿼리 하나 안에서 같이 합산한다"""
+    reactions = RecipeReaction.objects.filter(recipe=OuterRef("pk"))
+    score = reactions.values("recipe").annotate(total=Sum("value")).values("total")
+    return recipes.annotate(
+        like_score=Coalesce(Subquery(score), 0),
+        my_reaction=Subquery(reactions.filter(user=user).values("value")[:1]),
+    )
 
 
 @api_view(["GET"])
@@ -59,13 +71,18 @@ class ShoppingItemViewSet(MyDataViewSet):
 
 class RecipeViewSet(viewsets.ReadOnlyModelViewSet):
     """GET /api/recipes/ (목록), GET /api/recipes/<id>/ (상세). 레시피는 모두가 같이 보므로 사용자로 거르지 않는다
-    ?cuisine=한식 으로 한식·양식·일식·기타만 볼 수 있다"""
+    ?cuisine=한식 으로 한식·양식·일식·기타만, ?ordering=-like_score 로 인기순(점수 같으면 최신 id 순)"""
 
     queryset = Recipe.objects.prefetch_related("ingredients")  # 재료를 레시피마다 따로 읽지 않고 한 번에 읽는다
 
     def get_queryset(self):
+        recipes = with_reactions(self.queryset, self.request.user)
         cuisine = self.request.query_params.get("cuisine")
-        return self.queryset.filter(cuisine=cuisine) if cuisine else self.queryset
+        if cuisine:
+            recipes = recipes.filter(cuisine=cuisine)
+        if self.request.query_params.get("ordering") == "-like_score":
+            recipes = recipes.order_by("-like_score", "-id")
+        return recipes
 
     def get_serializer_class(self):
         return RecipeListSerializer if self.action == "list" else RecipeDetailSerializer
@@ -91,6 +108,21 @@ class RecipeViewSet(viewsets.ReadOnlyModelViewSet):
         recipe.refresh_from_db(fields=["view_count"])
         return Response({"view_count": recipe.view_count})
 
+    @action(detail=True, methods=["put", "delete"])
+    def reaction(self, request, pk=None):
+        """PUT /api/recipes/<id>/reaction/ {"value": 1 또는 -1} 좋아요·싫어요 저장·변경, DELETE 로 취소"""
+        recipe = self.get_object()  # 없는 레시피면 404
+        if request.method == "DELETE":
+            RecipeReaction.objects.filter(user=request.user, recipe=recipe).delete()
+            return Response(status=204)
+        serializer = ReactionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        value = serializer.validated_data["value"]
+        # 이미 반응이 있으면 값만 바꾼다. 좋아요 -> 싫어요면 점수가 +1 에서 -1 로
+        RecipeReaction.objects.update_or_create(user=request.user, recipe=recipe, defaults={"value": value})
+        like_score = RecipeReaction.objects.filter(recipe=recipe).aggregate(total=Sum("value"))["total"]
+        return Response({"value": value, "like_score": like_score})
+
 
 class FavoriteListView(generics.ListAPIView):
     """GET /api/favorites/ 내가 찜한 레시피 목록. 레시피 목록과 같은 모양, 최근 찜한 순"""
@@ -98,10 +130,11 @@ class FavoriteListView(generics.ListAPIView):
     serializer_class = RecipeListSerializer
 
     def get_queryset(self):
-        return (
+        return with_reactions(
             Recipe.objects.filter(favorites__user=self.request.user)
             .order_by("-favorites__created_at", "-favorites__id")
-            .prefetch_related("ingredients")
+            .prefetch_related("ingredients"),
+            self.request.user,
         )
 
 
@@ -111,8 +144,9 @@ class RecentRecipeListView(generics.ListAPIView):
     serializer_class = RecipeListSerializer
 
     def get_queryset(self):
-        return (
+        return with_reactions(
             Recipe.objects.filter(views__user=self.request.user)
             .order_by("-views__viewed_at", "-views__id")
-            .prefetch_related("ingredients")[:20]
-        )
+            .prefetch_related("ingredients"),
+            self.request.user,
+        )[:20]
