@@ -7,6 +7,7 @@ class Ingredient(models.Model):
     """사용자가 냉장고에 가진 재료"""
 
     STORAGE_CHOICES = [("냉장", "냉장"), ("냉동", "냉동"), ("실온", "실온")]  # (저장되는 값, 화면에 보이는 값)
+    CATEGORY_CHOICES = [(c, c) for c in ["채소", "육류·해산물", "유제품·계란", "양념·소스", "기타"]]
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     name = models.CharField("재료명", max_length=50)
@@ -16,6 +17,7 @@ class Ingredient(models.Model):
     unit = models.CharField("단위", max_length=10, blank=True)
     expires_at = models.DateField("유통기한", null=True, blank=True)  # 소금처럼 없는 재료는 비워 둔다
     storage = models.CharField("보관", max_length=2, choices=STORAGE_CHOICES, default="냉장")
+    category = models.CharField("종류", max_length=10, choices=CATEGORY_CHOICES, default="기타")
     created_at = models.DateTimeField("등록 시각", auto_now_add=True)
 
     class Meta:

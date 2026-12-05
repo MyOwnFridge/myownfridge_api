@@ -3,6 +3,7 @@ from io import BytesIO
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.core.management import call_command
 from django.core.management.base import CommandError
 from rest_framework.test import APITestCase
 
@@ -51,6 +52,27 @@ class IngredientApiTests(APITestCase):
         self.assertEqual(self.client.patch(f"/api/ingredients/{item.id}/", {"name": "x"}).status_code, 404)
         self.assertEqual(self.client.delete(f"/api/ingredients/{item.id}/").status_code, 404)
         self.assertTrue(Ingredient.objects.filter(id=item.id, name="우유").exists())
+
+    def test_category(self):
+        response = self.client.post("/api/ingredients/", {"name": "양파", "category": "채소"})
+        self.assertEqual(response.data["category"], "채소")
+        self.client.post("/api/ingredients/", {"name": "만두"})
+        self.assertEqual(Ingredient.objects.get(name="만두").category, "기타")  # 안 보내면 기타
+        Ingredient.objects.create(user=self.other, name="당근", category="채소")
+        rows = self.client.get("/api/ingredients/", {"category": "채소"}).data
+        self.assertEqual([r["name"] for r in rows], ["양파"])  # 종류별 조회도 내 재료만
+        self.assertEqual(len(self.client.get("/api/ingredients/").data), 2)
+        item = Ingredient.objects.get(name="만두")
+        response = self.client.patch(f"/api/ingredients/{item.id}/", {"category": "육류·해산물"})
+        self.assertEqual(response.data["category"], "육류·해산물")
+        for bad in ["과일", "채소 "]:
+            self.assertEqual(self.client.patch(f"/api/ingredients/{item.id}/", {"category": bad}).status_code, 400)
+
+    def test_sample_fixture_has_categories(self):
+        call_command("loaddata", "sample", verbosity=0)
+        rows = dict(Ingredient.objects.filter(user__username="demo").values_list("name", "category"))
+        self.assertEqual(rows["양파"], "채소")
+        self.assertEqual(rows["소금"], "양념·소스")
 
 
 class ShoppingItemApiTests(APITestCase):
