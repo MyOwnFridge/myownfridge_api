@@ -1,8 +1,18 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.utils import timezone
+
+EXPIRING_DAYS = 3  # 오늘부터 3일 안에 유통기한이 끝나는 재료를 "임박"으로 본다 (이미 지난 것은 빼고)
+
+
+def expiring_soon(ingredients):
+    """재료 목록에서 임박 재료만 고른다. 마이페이지 통계와 추천이 같이 쓴다"""
+    today = timezone.localdate()
+    return ingredients.filter(expires_at__range=(today, today + timedelta(days=EXPIRING_DAYS)))
 
 
 class Ingredient(models.Model):
