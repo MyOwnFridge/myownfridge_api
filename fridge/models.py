@@ -63,6 +63,7 @@ class Recipe(models.Model):
     ingredients_text = models.TextField("재료 원문", blank=True)
     steps = models.JSONField("조리 순서", default=list)
     tip = models.TextField("조리 팁", blank=True)
+    view_count = models.PositiveIntegerField("조회수", default=0)
 
     class Meta:
         ordering = ["id"]
@@ -92,6 +93,20 @@ class RecipeFavorite(models.Model):
     class Meta:
         # 한 사람이 같은 레시피를 두 번 찜할 수 없다
         constraints = [models.UniqueConstraint(fields=["user", "recipe"], name="unique_recipe_favorite")]
+
+    def __str__(self):
+        return f"{self.user} - {self.recipe}"
+
+
+class RecipeView(models.Model):
+    """사용자가 본 레시피. 마이페이지 "최근 본 레시피"에 쓴다. 같은 레시피를 다시 보면 시간만 바뀐다"""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    recipe = models.ForeignKey(Recipe, on_delete=models.CASCADE, related_name="views")
+    viewed_at = models.DateTimeField("본 시각", auto_now=True)  # 저장할 때마다 지금 시각으로 바뀐다
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "recipe"], name="unique_recipe_view")]
 
     def __str__(self):
         return f"{self.user} - {self.recipe}"

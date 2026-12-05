@@ -31,7 +31,9 @@ class RecipeListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Recipe
-        fields = ["id", "title", "image_url", "category", "cuisine", "cooking_time", "level", "ingredients"]
+        fields = [
+            "id", "title", "image_url", "category", "cuisine", "cooking_time", "level", "view_count", "ingredients",
+        ]
 
 
 class RecipeDetailSerializer(serializers.ModelSerializer):
