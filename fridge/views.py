@@ -57,9 +57,14 @@ class ShoppingItemViewSet(MyDataViewSet):
 
 
 class RecipeViewSet(viewsets.ReadOnlyModelViewSet):
-    """GET /api/recipes/ (목록), GET /api/recipes/<id>/ (상세). 레시피는 모두가 같이 보므로 사용자로 거르지 않는다"""
+    """GET /api/recipes/ (목록), GET /api/recipes/<id>/ (상세). 레시피는 모두가 같이 보므로 사용자로 거르지 않는다
+    ?cuisine=한식 으로 한식·양식·일식·기타만 볼 수 있다"""
 
     queryset = Recipe.objects.prefetch_related("ingredients")  # 재료를 레시피마다 따로 읽지 않고 한 번에 읽는다
+
+    def get_queryset(self):
+        cuisine = self.request.query_params.get("cuisine")
+        return self.queryset.filter(cuisine=cuisine) if cuisine else self.queryset
 
     def get_serializer_class(self):
         return RecipeListSerializer if self.action == "list" else RecipeDetailSerializer

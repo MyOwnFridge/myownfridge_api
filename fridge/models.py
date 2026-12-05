@@ -46,9 +46,12 @@ class ShoppingItem(models.Model):
 class Recipe(models.Model):
     """공공 API(식약처, 농식품부)에서 가져온 레시피. import_recipes 명령으로 채운다"""
 
+    CUISINE_CHOICES = [(c, c) for c in ["한식", "양식", "일식", "기타"]]
+
     source_id = models.CharField("원본 번호", max_length=20, unique=True)  # 농식품부는 "mafra-1" 형태
     title = models.CharField("요리명", max_length=100)
-    category = models.CharField("종류", max_length=20, blank=True)
+    category = models.CharField("종류", max_length=20, blank=True)  # 반찬·국&찌개 같은 요리 종류
+    cuisine = models.CharField("나라", max_length=2, choices=CUISINE_CHOICES, default="기타")
     method = models.CharField("조리법", max_length=20, blank=True)
     image_url = models.URLField("사진", blank=True)  # 농식품부 레시피는 사진이 없다
     calories = models.CharField("열량(kcal)", max_length=20, blank=True)

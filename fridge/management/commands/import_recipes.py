@@ -8,7 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from fridge.models import Recipe, RecipeIngredient
-from fridge.recipe_parser import parse_ingredients
+from fridge.recipe_parser import guess_cuisine, parse_ingredients
 
 PAGE_SIZE = 1000  # 두 API 모두 한 번에 최대 1000개
 
@@ -17,6 +17,8 @@ MAFRA_URL = 'http://211.237.50.150:7080/openapi/{key}/json/{name}/{start}/{end}'
 MAFRA_RECIPES = 'Grid_20150827000000000226_1'  # 기본정보
 MAFRA_INGREDIENTS = 'Grid_20150827000000000227_1'  # 재료정보
 MAFRA_STEPS = 'Grid_20150827000000000228_1'  # 조리과정
+# 농식품부 기본정보의 나라 구분(NATION_NM): 한식·서양·이탈리아·일본·중국·퓨전·동남아시아. 나머지는 기타
+MAFRA_CUISINES = {'한식': '한식', '서양': '양식', '이탈리아': '양식', '일본': '일식'}
 
 
 def fetch_all(url, key, name):
@@ -63,6 +65,7 @@ def import_food_safety(key):
             parse_ingredients(row['RCP_PARTS_DTLS']),
             title=row['RCP_NM'],
             category=row['RCP_PAT2'],
+            cuisine=guess_cuisine(row['RCP_NM']),
             method=row['RCP_WAY2'],
             image_url=row['ATT_FILE_NO_MAIN'],
             calories=row['INFO_ENG'],
@@ -102,6 +105,7 @@ def import_mafra(key):
             ingredients[recipe_id],
             title=row['RECIPE_NM_KO'],
             category=row['TY_NM'] or '',
+            cuisine=MAFRA_CUISINES.get(row['NATION_NM'], '기타'),
             calories=re.sub('kcal', '', row['CALORIE'] or '', flags=re.I).strip(),
             cooking_time=row['COOKING_TIME'] or '',
             level=row['LEVEL_NM'] or '',
