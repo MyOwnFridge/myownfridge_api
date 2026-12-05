@@ -93,6 +93,28 @@ class ShoppingItemApiTests(APITestCase):
         self.assertEqual([(r["name"], r["checked"]) for r in rows], [("대파", False), ("우유", True)])
         self.assertTrue(all(i.user == self.me for i in ShoppingItem.objects.all()))
 
+    def test_quantity_and_unit(self):
+        response = self.client.post("/api/shopping-items/", {"name": "양파", "quantity": 2, "unit": "개"})
+        self.assertEqual((response.data["quantity"], response.data["unit"]), (2, "개"))  # 글자가 아니라 숫자
+        self.client.post("/api/shopping-items/", {"name": "대파"})
+        green_onion = ShoppingItem.objects.get(name="대파")
+        self.assertEqual((green_onion.quantity, green_onion.unit), (1, ""))  # 안 보내면 1, 단위는 비움
+        onion = ShoppingItem.objects.get(name="양파")
+        response = self.client.patch(f"/api/shopping-items/{onion.id}/", {"quantity": "1.5", "unit": "kg"})
+        self.assertEqual((response.data["quantity"], response.data["unit"]), (1.5, "kg"))
+        for bad in [0, -1, "많이"]:
+            self.assertEqual(self.client.patch(f"/api/shopping-items/{onion.id}/", {"quantity": bad}).status_code, 400, bad)
+        self.assertEqual(self.client.post("/api/shopping-items/", {"name": "우유", "quantity": 0}).status_code, 400)
+        onion.refresh_from_db()
+        self.assertEqual(float(onion.quantity), 1.5)
+
+    def test_put_in_and_take_out(self):
+        item = ShoppingItem.objects.create(user=self.me, name="양파", quantity=2, unit="개")
+        self.assertTrue(self.client.patch(f"/api/shopping-items/{item.id}/", {"checked": True}).data["checked"])  # 담기
+        self.assertFalse(self.client.patch(f"/api/shopping-items/{item.id}/", {"checked": False}).data["checked"])  # X 로 빼기
+        item.refresh_from_db()
+        self.assertEqual((item.quantity, item.unit), (2, "개"))  # 담고 빼도 수량은 그대로
+
     def test_delete_is_not_offered(self):
         item = ShoppingItem.objects.create(user=self.me, name="대파")
         self.assertEqual(self.client.delete(f"/api/shopping-items/{item.id}/").status_code, 405)

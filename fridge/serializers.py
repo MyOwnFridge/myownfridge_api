@@ -18,7 +18,8 @@ class IngredientSerializer(serializers.ModelSerializer):
 class ShoppingItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = ShoppingItem
-        fields = ["id", "name", "checked", "created_at"]
+        fields = ["id", "name", "quantity", "unit", "checked", "created_at"]
+        extra_kwargs = {"quantity": {"coerce_to_string": False}}  # 재료와 같이 "2.00" 이 아니라 2.0 으로
 
 
 class RecipeIngredientSerializer(serializers.ModelSerializer):
