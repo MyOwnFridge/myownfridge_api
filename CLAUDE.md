@@ -22,6 +22,7 @@
 ## 깃 규칙
 
 - `main`, `develop`에 직접 push하지 않는다. 이슈 → `feat/번호-내용` 브랜치 → PR → 팀원 1명 승인 → Squash and merge
+- 브랜치는 항상 최신 `develop`에서 만든다. 앞 PR이 필요한 작업은 그 PR이 병합된 뒤에 시작한다 (Squash 때문에 쌓아 올린 PR은 충돌이 난다)
 - 커밋 메시지: `feat` `fix` `style` `refactor` `docs` `chore` 중 하나로 시작. 예: `feat: 재료 API 추가 (#5)`
 - **커밋·push·PR은 사용자가 시킬 때만** 한다
 - `git add .` 대신 바꾼 파일만 하나씩 add한다. 커밋 전에 `git status`로 의도하지 않은 파일이 없는지 확인한다
