@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
@@ -33,7 +35,12 @@ class ShoppingItem(models.Model):
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     name = models.CharField("재료명", max_length=50)
-    checked = models.BooleanField("구매 완료", default=False)
+    # 재료(Ingredient)와 같은 모양. 다만 살 것이 0개일 수는 없어서 0 이하는 받지 않는다
+    quantity = models.DecimalField(
+        "수량", max_digits=8, decimal_places=2, default=1, validators=[MinValueValidator(Decimal("0.01"))]
+    )
+    unit = models.CharField("단위", max_length=10, blank=True)
+    checked = models.BooleanField("담음", default=False)  # 화면의 "담기"는 true, 담은 목록에서 X 는 false
     created_at = models.DateTimeField("등록 시각", auto_now_add=True)
 
     class Meta:
