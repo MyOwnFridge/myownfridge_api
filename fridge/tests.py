@@ -10,7 +10,9 @@ from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from .management.commands import import_recipes
-from .models import Ingredient, Recipe, RecipeFavorite, RecipeReaction, RecipeView, ShoppingItem
+from .models import (
+    Ingredient, Recipe, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView, ShoppingItem,
+)
 from .recipe_parser import guess_cuisine, normalize, parse_ingredients
 
 
@@ -450,3 +452,70 @@ class MeApiTests(APITestCase):
     def test_login_required(self):
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get("/api/me/").status_code, 401)
+
+
+class RecommendationApiTests(APITestCase):
+    def setUp(self):
+        self.me = User.objects.create_user("me")
+        self.other = User.objects.create_user("other")
+        self.client.force_authenticate(self.me)
+        recipes = {
+            "달걀말이": ["달걀", "대파", "소금"],
+            "양파달걀볶음": ["달걀", "양파", "소금"],
+            "양파볶음": ["양파", "식용유"],
+            "피망잡채": ["양파", "피망", "당면", "간장"],
+            "김치찌개": ["김치", "돼지고기"],
+        }
+        self.recipes = {}
+        for n, (title, names) in enumerate(recipes.items()):
+            recipe = Recipe.objects.create(source_id=str(n), title=title)
+            recipe.ingredients.bulk_create(RecipeIngredient(recipe=recipe, name=name) for name in names)
+            self.recipes[title] = recipe
+
+    def get(self, **params):
+        response = self.client.get("/api/recommendations/", params)
+        self.assertEqual(response.status_code, 200)
+        return response.data
+
+    def titles(self, **params):
+        return [r["title"] for r in self.get(**params)["results"]]
+
+    def test_order_by_overlap_then_like_score(self):
+        for name in ["계란", "양파", "소금"]:  # 계란은 레시피 쪽 이름(달걀)으로 맞춰서 비교
+            Ingredient.objects.create(user=self.me, name=name)
+        Ingredient.objects.create(user=self.other, name="김치")  # 남의 냉장고는 쓰지 않는다
+        RecipeReaction.objects.create(user=self.other, recipe=self.recipes["피망잡채"], value=1)
+        rows = self.get()["results"]
+        self.assertEqual([(r["title"], r["match_count"]) for r in rows], [
+            ("양파달걀볶음", 3), ("달걀말이", 2), ("피망잡채", 1), ("양파볶음", 1)])  # 1개끼리는 좋아요 점수 순
+        self.assertEqual((rows[1]["matched"], rows[1]["missing"]), (["달걀", "소금"], ["대파"]))
+        self.assertEqual(rows[2]["like_score"], 1)  # 피망잡채는 부족한 재료가 더 많아도 좋아요 점수가 앞선다
+        self.assertIn("ingredients", rows[0])  # 레시피 목록과 같은 모양
+
+    def test_ingredients_param_and_exclude(self):
+        Ingredient.objects.create(user=self.me, name="김치")  # 입력한 재료가 있으면 냉장고는 안 본다
+        # 모두 1개씩 겹치면 부족한 재료가 적은 순: 양파볶음(1) < 달걀말이·양파달걀볶음(2, id 순) < 피망잡채(3)
+        self.assertEqual(self.titles(ingredients="양파, 다진 대파"), ["양파볶음", "달걀말이", "양파달걀볶음", "피망잡채"])
+        self.assertEqual(self.titles(ingredients="양파", exclude="피망,달걀"), ["양파볶음"])
+        self.assertEqual(self.titles(exclude="돼지고기"), [])  # 냉장고 김치만 겹치던 김치찌개가 빠짐
+
+    def test_expiring(self):
+        today = timezone.localdate()
+        Ingredient.objects.create(user=self.me, name="양파", expires_at=today + timedelta(days=10))
+        Ingredient.objects.create(user=self.me, name="대파", expires_at=today + timedelta(days=1))
+        Ingredient.objects.create(user=self.me, name="달걀", expires_at=today - timedelta(days=1))  # 이미 지남
+        self.assertEqual(self.titles(expiring=1), ["달걀말이"])
+        self.assertEqual(len(self.titles()), 4)  # expiring 없이 부르면 냉장고 재료 전부
+
+    def test_empty_and_paging(self):
+        self.assertEqual(self.get(), {"count": 0, "next": None, "previous": None, "results": []})  # 냉장고가 비면 빈 목록
+        data = self.get(ingredients="양파,달걀,소금", page_size=2)
+        self.assertEqual((data["count"], len(data["results"])), (4, 2))
+        page2 = self.get(ingredients="양파,달걀,소금", page_size=2, page=2)
+        self.assertEqual([r["title"] for r in data["results"] + page2["results"]],
+                         ["양파달걀볶음", "달걀말이", "양파볶음", "피망잡채"])  # 쪽을 넘겨도 순서가 이어진다
+        self.assertIsNone(page2["next"])
+        self.assertEqual(self.client.get("/api/recommendations/", {"ingredients": "양파", "page": 9}).status_code, 404)
+        self.assertEqual(len(self.get(ingredients="양파", page_size=999)["results"]), 3)  # 너무 큰 값을 보내도 오류 없이 최대 50개로 자른다
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get("/api/recommendations/").status_code, 401)

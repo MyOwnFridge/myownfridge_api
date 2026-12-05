@@ -1,10 +1,9 @@
 """시리얼라이저: DB 데이터를 JSON으로 바꾸고, 받은 JSON이 올바른지 검사한다"""
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
-from django.utils import timezone
 from rest_framework import serializers
 
-from .models import Ingredient, Profile, Recipe, RecipeIngredient, ShoppingItem
+from .models import Ingredient, Profile, Recipe, RecipeIngredient, ShoppingItem, expiring_soon
 
 
 class IngredientSerializer(serializers.ModelSerializer):
@@ -52,13 +51,29 @@ class RecipeDetailSerializer(RecipeListSerializer):
         ]
 
 
+class RecommendationSerializer(RecipeListSerializer):
+    """레시피 목록 모양에 matched(겹치는 재료), missing(부족한 재료), match_count 를 더한다.
+    context["have"] 에 정리된 내 재료 이름 집합이 들어온다"""
+
+    matched = serializers.SerializerMethodField()
+    missing = serializers.SerializerMethodField()
+    match_count = serializers.IntegerField(read_only=True)
+
+    class Meta(RecipeListSerializer.Meta):
+        fields = RecipeListSerializer.Meta.fields + ["matched", "missing", "match_count"]
+
+    def get_matched(self, recipe):
+        return [i.name for i in recipe.ingredients.all() if i.name in self.context["have"]]
+
+    def get_missing(self, recipe):
+        return [i.name for i in recipe.ingredients.all() if i.name not in self.context["have"]]
+
+
 class ReactionSerializer(serializers.Serializer):
     value = serializers.ChoiceField(choices=[1, -1])  # 1=좋아요, -1=싫어요. 다른 값은 400
 
 
 class ProfileSerializer(serializers.ModelSerializer):
-    EXPIRING_DAYS = 3  # 오늘부터 3일 안에 유통기한이 끝나는 재료를 "임박"으로 센다 (지난 것은 빼고)
-
     username = serializers.CharField(source="user.username", read_only=True)
     favorite_count = serializers.SerializerMethodField()  # 저장한 레시피 수
     expiring_count = serializers.SerializerMethodField()  # 임박 재료 수
@@ -71,10 +86,7 @@ class ProfileSerializer(serializers.ModelSerializer):
         return profile.user.recipefavorite_set.count()
 
     def get_expiring_count(self, profile):
-        today = timezone.localdate()
-        return profile.user.ingredient_set.filter(
-            expires_at__range=(today, today + timezone.timedelta(days=self.EXPIRING_DAYS))
-        ).count()
+        return expiring_soon(profile.user.ingredient_set).count()
 
 
 class SignupSerializer(serializers.ModelSerializer):

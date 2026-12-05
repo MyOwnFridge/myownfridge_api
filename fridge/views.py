@@ -1,15 +1,28 @@
-from django.db.models import F, OuterRef, Subquery, Sum
+from django.db.models import Count, F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 from rest_framework import generics, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .models import Ingredient, Profile, Recipe, RecipeFavorite, RecipeReaction, RecipeView, ShoppingItem
+from .models import (
+    Ingredient, Profile, Recipe, RecipeFavorite, RecipeReaction, RecipeView, ShoppingItem, expiring_soon,
+)
+from .recipe_parser import normalize
 from .serializers import (
     IngredientSerializer, ProfileSerializer, ReactionSerializer, RecipeDetailSerializer, RecipeListSerializer,
-    ShoppingItemSerializer, SignupSerializer,
+    RecommendationSerializer, ShoppingItemSerializer, SignupSerializer,
 )
+
+
+class PagePagination(PageNumberPagination):
+    """?page=2&page_size=4 로 쪽을 나눈다. 응답은 {"count", "next", "previous", "results"}.
+    없는 쪽은 404. 다른 목록(#28)도 이 설정을 같이 쓴다"""
+
+    page_size = 12
+    page_size_query_param = "page_size"
+    max_page_size = 50
 
 
 def with_reactions(recipes, user):
@@ -169,3 +182,48 @@ class RecentRecipeListView(generics.ListAPIView):
             .prefetch_related("ingredients"),
             self.request.user,
         )[:20]
+
+
+def names_from_query(value):
+    """'계란, 양파' -> {'달걀', '양파'}. 레시피 재료와 같은 규칙으로 이름을 정리해야 서로 맞는다"""
+    return {normalize(name) for name in value.split(",") if name.strip()}
+
+
+class RecommendationListView(generics.ListAPIView):
+    """GET /api/recommendations/ 가진 재료와 많이 겹치는 레시피 순
+    (같으면 좋아요 점수 순, 그것도 같으면 부족한 재료가 적은 순, 마지막은 id 순)
+    ?ingredients=계란,양파 : 입력한 재료로 찾기. 안 보내면 내 냉장고 재료
+    ?expiring=1 : 내 냉장고에서 임박 재료만 써서 찾기
+    ?exclude=피망,브로콜리 : 이 재료가 들어간 레시피는 뺀다"""
+
+    serializer_class = RecommendationSerializer
+    pagination_class = PagePagination
+
+    def have(self):
+        params = self.request.query_params
+        if params.get("ingredients"):
+            return names_from_query(params["ingredients"])
+        fridge = Ingredient.objects.filter(user=self.request.user)
+        if params.get("expiring") == "1":
+            fridge = expiring_soon(fridge)
+        return {normalize(name) for name in fridge.values_list("name", flat=True)}
+
+    def get_serializer_context(self):
+        return {**super().get_serializer_context(), "have": self.have()}
+
+    def get_queryset(self):
+        have = self.have()
+        recipes = with_reactions(Recipe.objects.prefetch_related("ingredients"), self.request.user)
+        exclude = names_from_query(self.request.query_params.get("exclude", ""))
+        if exclude:
+            recipes = recipes.exclude(ingredients__name__in=exclude)
+        # 재료가 하나도 없으면 아무것도 겹치지 않으므로 빈 목록
+        return (
+            recipes.annotate(
+                match_count=Count("ingredients", filter=Q(ingredients__name__in=have), distinct=True),
+                ingredient_count=Count("ingredients", distinct=True),
+            )
+            .filter(match_count__gt=0)
+            # 재료 수가 적을수록 부족한 재료(= 재료 수 - 겹침 수)도 적다
+            .order_by("-match_count", "-like_score", "ingredient_count", "id")
+        )
