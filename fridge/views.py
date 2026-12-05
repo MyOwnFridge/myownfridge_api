@@ -5,10 +5,10 @@ from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .models import Ingredient, Recipe, RecipeFavorite, RecipeReaction, RecipeView, ShoppingItem
+from .models import Ingredient, Profile, Recipe, RecipeFavorite, RecipeReaction, RecipeView, ShoppingItem
 from .serializers import (
-    IngredientSerializer, ReactionSerializer, RecipeDetailSerializer, RecipeListSerializer, ShoppingItemSerializer,
-    SignupSerializer,
+    IngredientSerializer, ProfileSerializer, ReactionSerializer, RecipeDetailSerializer, RecipeListSerializer,
+    ShoppingItemSerializer, SignupSerializer,
 )
 
 
@@ -36,6 +36,25 @@ class SignupView(generics.CreateAPIView):
     serializer_class = SignupSerializer
     permission_classes = [AllowAny]
     authentication_classes = []  # 오래된 토큰이 헤더에 남아 있어도 가입은 되게 토큰을 읽지 않는다
+
+
+class MeView(generics.RetrieveUpdateDestroyAPIView):
+    """GET /api/me/ 내 정보·통계, PATCH 닉네임·소개 수정, DELETE 회원탈퇴 {"password": "..."}
+    로그아웃은 프론트가 토큰을 지우면 되므로 API 가 없다"""
+
+    serializer_class = ProfileSerializer
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+
+    def get_object(self):
+        user = self.request.user
+        return Profile.objects.get_or_create(user=user, defaults={"nickname": user.username})[0]
+
+    def destroy(self, request, *args, **kwargs):
+        # 토큰을 잠깐 빼앗긴 경우에도 계정이 지워지지 않게 비밀번호를 한 번 더 확인한다
+        if not request.user.check_password(request.data.get("password") or ""):
+            return Response({"password": ["비밀번호가 맞지 않습니다."]}, status=400)
+        request.user.delete()  # 재료·장보기·찜·반응·최근 본 기록·프로필도 같이 지워진다
+        return Response(status=204)
 
 
 class MyDataViewSet(viewsets.ModelViewSet):
