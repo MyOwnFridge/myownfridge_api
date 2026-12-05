@@ -36,11 +36,16 @@ class MyDataViewSet(viewsets.ModelViewSet):
 
 
 class IngredientViewSet(MyDataViewSet):
-    """GET·POST /api/ingredients/, PATCH·DELETE /api/ingredients/<id>/"""
+    """GET·POST /api/ingredients/, PATCH·DELETE /api/ingredients/<id>/. ?category=채소 로 종류별 조회"""
 
     queryset = Ingredient.objects.all()  # 정렬은 모델에 정한 유통기한 가까운 순
     serializer_class = IngredientSerializer
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        category = self.request.query_params.get("category")
+        return queryset.filter(category=category) if category else queryset
 
 
 class ShoppingItemViewSet(MyDataViewSet):
