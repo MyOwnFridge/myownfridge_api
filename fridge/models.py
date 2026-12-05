@@ -110,3 +110,20 @@ class RecipeView(models.Model):
 
     def __str__(self):
         return f"{self.user} - {self.recipe}"
+
+
+class RecipeReaction(models.Model):
+    """레시피 좋아요(1)·싫어요(-1). 한 사람은 레시피 하나에 반응을 하나만 남긴다. 점수 = 합계"""
+
+    VALUE_CHOICES = [(1, "좋아요"), (-1, "싫어요")]
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    recipe = models.ForeignKey(Recipe, on_delete=models.CASCADE, related_name="reactions")
+    value = models.SmallIntegerField("반응", choices=VALUE_CHOICES)
+    created_at = models.DateTimeField("누른 시각", auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "recipe"], name="unique_recipe_reaction")]
+
+    def __str__(self):
+        return f"{self.user} - {self.recipe} ({self.value})"

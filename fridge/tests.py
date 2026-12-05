@@ -8,7 +8,7 @@ from django.core.management.base import CommandError
 from rest_framework.test import APITestCase
 
 from .management.commands import import_recipes
-from .models import Ingredient, Recipe, RecipeFavorite, RecipeView, ShoppingItem
+from .models import Ingredient, Recipe, RecipeFavorite, RecipeReaction, RecipeView, ShoppingItem
 from .recipe_parser import guess_cuisine, normalize, parse_ingredients
 
 
@@ -321,3 +321,66 @@ class RecipeViewApiTests(APITestCase):
         self.client.force_authenticate(None)
         self.assertEqual(self.view(self.recipes[0]).status_code, 401)
         self.assertEqual(self.client.get("/api/recent-recipes/").status_code, 401)
+
+
+class RecipeReactionApiTests(APITestCase):
+    def setUp(self):
+        self.me = User.objects.create_user("me")
+        self.users = [User.objects.create_user(f"user{n}") for n in range(3)]
+        self.client.force_authenticate(self.me)
+        self.a, self.b, self.c = [Recipe.objects.create(source_id=str(n), title=t) for n, t in enumerate("가나다")]
+
+    def react(self, recipe, value):
+        return self.client.put(f"/api/recipes/{recipe.id}/reaction/", {"value": value}, format="json")
+
+    def row(self, recipe):
+        return self.client.get(f"/api/recipes/{recipe.id}/").data
+
+    def test_like_dislike_change_and_cancel(self):
+        for user in self.users[:2]:
+            RecipeReaction.objects.create(user=user, recipe=self.a, value=1)
+        self.assertEqual(self.react(self.a, 1).data, {"value": 1, "like_score": 3})
+        self.assertEqual((self.row(self.a)["like_score"], self.row(self.a)["my_reaction"]), (3, 1))
+        self.assertEqual(self.react(self.a, -1).data, {"value": -1, "like_score": 1})  # 좋아요 -> 싫어요: +1 이 -1 로
+        self.assertEqual(RecipeReaction.objects.filter(user=self.me).count(), 1)  # 반응은 하나만
+        self.assertEqual(self.client.delete(f"/api/recipes/{self.a.id}/reaction/").status_code, 204)
+        self.assertEqual((self.row(self.a)["like_score"], self.row(self.a)["my_reaction"]), (2, None))
+        self.assertEqual(self.client.delete(f"/api/recipes/{self.a.id}/reaction/").status_code, 204)  # 없어도 괜찮다
+        self.assertEqual((self.row(self.b)["like_score"], self.row(self.b)["my_reaction"]), (0, None))
+
+    def test_popular_ordering(self):
+        RecipeReaction.objects.create(user=self.users[0], recipe=self.b, value=1)
+        RecipeReaction.objects.create(user=self.users[1], recipe=self.b, value=1)
+        RecipeReaction.objects.create(user=self.users[2], recipe=self.b, value=-1)  # 싫어요가 좋아요 1개를 상쇄: 1점
+        RecipeReaction.objects.create(user=self.users[0], recipe=self.a, value=-1)  # -1점
+        with self.assertNumQueries(2):  # 레시피 수와 상관없이 레시피 1번 + 재료 1번
+            rows = self.client.get("/api/recipes/", {"ordering": "-like_score"}).data
+        self.assertEqual([(r["title"], r["like_score"]) for r in rows], [("나", 1), ("다", 0), ("가", -1)])
+        self.c.cuisine = "양식"
+        self.c.save()
+        Recipe.objects.filter(id=self.a.id).update(cuisine="양식")
+        rows = self.client.get("/api/recipes/", {"ordering": "-like_score", "cuisine": "양식"}).data
+        self.assertEqual([r["title"] for r in rows], ["다", "가"])
+        self.assertEqual([r["title"] for r in self.client.get("/api/recipes/").data], ["가", "나", "다"])  # 기본은 id 순
+
+    def test_my_reaction_is_only_mine(self):
+        RecipeReaction.objects.create(user=self.users[0], recipe=self.a, value=-1)
+        self.assertIsNone(self.row(self.a)["my_reaction"])
+        self.client.delete(f"/api/recipes/{self.a.id}/reaction/")  # 남의 반응은 그대로
+        self.assertEqual(self.row(self.a)["like_score"], -1)
+        self.react(self.a, 1)
+        self.client.post(f"/api/recipes/{self.a.id}/favorite/")
+        self.client.post(f"/api/recipes/{self.a.id}/view/")
+        for path in ["/api/favorites/", "/api/recent-recipes/", "/api/recipes/"]:  # 다른 목록에도 같이 나온다
+            row = self.client.get(path).data[0]
+            self.assertEqual((row["like_score"], row["my_reaction"]), (0, 1), path)
+
+    def test_bad_value_and_login(self):
+        for value in [0, 2, "좋아요", None, True]:
+            self.assertEqual(self.react(self.a, value).status_code, 400, value)
+        self.assertEqual(self.client.put(f"/api/recipes/{self.a.id}/reaction/", {}, format="json").status_code, 400)
+        self.assertEqual(self.react(Recipe(id=99999), 1).status_code, 404)
+        self.assertEqual(self.client.post(f"/api/recipes/{self.a.id}/reaction/").status_code, 405)
+        self.assertFalse(RecipeReaction.objects.exists())
+        self.client.force_authenticate(None)
+        self.assertEqual(self.react(self.a, 1).status_code, 401)
