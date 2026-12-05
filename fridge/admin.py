@@ -1,10 +1,10 @@
 from django.contrib import admin
 
 from .models import (
-    Ingredient, Recipe, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView, ShoppingItem,
+    Ingredient, Profile, Recipe, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView, ShoppingItem,
 )
 
-admin.site.register([Ingredient, ShoppingItem])
+admin.site.register([Ingredient, ShoppingItem, Profile])
 
 
 class RecipeIngredientInline(admin.TabularInline):

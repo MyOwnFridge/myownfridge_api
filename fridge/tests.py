@@ -1,10 +1,12 @@
 import json
+from datetime import timedelta
 from io import BytesIO
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from .management.commands import import_recipes
@@ -384,3 +386,45 @@ class RecipeReactionApiTests(APITestCase):
         self.assertFalse(RecipeReaction.objects.exists())
         self.client.force_authenticate(None)
         self.assertEqual(self.react(self.a, 1).status_code, 401)
+
+
+class MeApiTests(APITestCase):
+    def setUp(self):
+        self.me = User.objects.create_user("me", password="fridge-pass-77")
+        self.other = User.objects.create_user("other")
+        self.client.force_authenticate(self.me)
+
+    def test_profile_and_stats(self):
+        today = timezone.localdate()
+        for days in [-1, 0, 3, 4]:  # 어제(지남), 오늘, 3일 뒤, 4일 뒤 -> 오늘·3일 뒤만 임박
+            Ingredient.objects.create(user=self.me, name="재료", expires_at=today + timedelta(days=days))
+        Ingredient.objects.create(user=self.me, name="소금")  # 유통기한 없음
+        Ingredient.objects.create(user=self.other, name="남의 재료", expires_at=today)
+        recipe = Recipe.objects.create(source_id="1", title="두부구이")
+        RecipeFavorite.objects.create(user=self.me, recipe=recipe)
+        RecipeFavorite.objects.create(user=self.other, recipe=recipe)
+        self.assertEqual(self.client.get("/api/me/").data, {
+            "username": "me", "nickname": "me", "bio": "", "favorite_count": 1, "expiring_count": 2})
+
+    def test_update(self):
+        response = self.client.patch("/api/me/", {"nickname": "냉장고요정", "bio": "자취 3년차", "username": "hacker"})
+        self.assertEqual((response.data["nickname"], response.data["bio"]), ("냉장고요정", "자취 3년차"))
+        self.assertEqual(User.objects.get(id=self.me.id).username, "me")  # 아이디는 못 바꾼다
+        self.assertEqual(self.client.get("/api/me/").data["nickname"], "냉장고요정")
+        self.assertEqual(self.client.patch("/api/me/", {"nickname": "가" * 21}).status_code, 400)
+        self.assertEqual(self.client.put("/api/me/", {"nickname": "x"}).status_code, 405)
+
+    def test_delete_account(self):
+        Ingredient.objects.create(user=self.me, name="양파")
+        Ingredient.objects.create(user=self.other, name="우유")
+        self.client.get("/api/me/")
+        self.assertEqual(self.client.delete("/api/me/", {"password": "틀림"}).status_code, 400)
+        self.assertEqual(self.client.delete("/api/me/").status_code, 400)
+        self.assertTrue(User.objects.filter(username="me").exists())
+        self.assertEqual(self.client.delete("/api/me/", {"password": "fridge-pass-77"}).status_code, 204)
+        self.assertFalse(User.objects.filter(username="me").exists())
+        self.assertEqual(list(Ingredient.objects.values_list("name", flat=True)), ["우유"])  # 남의 데이터는 그대로
+
+    def test_login_required(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get("/api/me/").status_code, 401)

@@ -1,9 +1,10 @@
 """시리얼라이저: DB 데이터를 JSON으로 바꾸고, 받은 JSON이 올바른지 검사한다"""
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
+from django.utils import timezone
 from rest_framework import serializers
 
-from .models import Ingredient, Recipe, RecipeIngredient, ShoppingItem
+from .models import Ingredient, Profile, Recipe, RecipeIngredient, ShoppingItem
 
 
 class IngredientSerializer(serializers.ModelSerializer):
@@ -52,6 +53,27 @@ class RecipeDetailSerializer(RecipeListSerializer):
 
 class ReactionSerializer(serializers.Serializer):
     value = serializers.ChoiceField(choices=[1, -1])  # 1=좋아요, -1=싫어요. 다른 값은 400
+
+
+class ProfileSerializer(serializers.ModelSerializer):
+    EXPIRING_DAYS = 3  # 오늘부터 3일 안에 유통기한이 끝나는 재료를 "임박"으로 센다 (지난 것은 빼고)
+
+    username = serializers.CharField(source="user.username", read_only=True)
+    favorite_count = serializers.SerializerMethodField()  # 저장한 레시피 수
+    expiring_count = serializers.SerializerMethodField()  # 임박 재료 수
+
+    class Meta:
+        model = Profile
+        fields = ["username", "nickname", "bio", "favorite_count", "expiring_count"]
+
+    def get_favorite_count(self, profile):
+        return profile.user.recipefavorite_set.count()
+
+    def get_expiring_count(self, profile):
+        today = timezone.localdate()
+        return profile.user.ingredient_set.filter(
+            expires_at__range=(today, today + timezone.timedelta(days=self.EXPIRING_DAYS))
+        ).count()
 
 
 class SignupSerializer(serializers.ModelSerializer):

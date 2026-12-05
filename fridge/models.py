@@ -127,3 +127,14 @@ class RecipeReaction(models.Model):
 
     def __str__(self):
         return f"{self.user} - {self.recipe} ({self.value})"
+
+
+class Profile(models.Model):
+    """마이페이지 프로필. 처음 /api/me/ 를 부를 때 아이디를 닉네임으로 해서 만든다"""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
+    nickname = models.CharField("닉네임", max_length=20, blank=True)
+    bio = models.CharField("한 줄 소개", max_length=100, blank=True)
+
+    def __str__(self):
+        return self.nickname or str(self.user)
