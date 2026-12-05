@@ -1,9 +1,10 @@
+from django.db.models import F
 from rest_framework import generics, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .models import Ingredient, Recipe, RecipeFavorite, ShoppingItem
+from .models import Ingredient, Recipe, RecipeFavorite, RecipeView, ShoppingItem
 from .serializers import (
     IngredientSerializer, RecipeDetailSerializer, RecipeListSerializer, ShoppingItemSerializer,
     SignupSerializer,
@@ -80,6 +81,16 @@ class RecipeViewSet(viewsets.ReadOnlyModelViewSet):
         RecipeFavorite.objects.filter(user=request.user, recipe=recipe).delete()
         return Response(status=204)
 
+    @action(detail=True, methods=["post"])
+    def view(self, request, pk=None):
+        """POST /api/recipes/<id>/view/ 상세 화면을 열 때 한 번 부른다. 조회수 +1, 최근 본 기록 저장"""
+        recipe = self.get_object()  # 없는 레시피면 404
+        # 동시에 여러 명이 열어도 숫자가 빠지지 않게 DB에서 바로 1을 더한다
+        Recipe.objects.filter(pk=recipe.pk).update(view_count=F("view_count") + 1)
+        RecipeView.objects.update_or_create(user=request.user, recipe=recipe)  # 다시 보면 시간만 갱신
+        recipe.refresh_from_db(fields=["view_count"])
+        return Response({"view_count": recipe.view_count})
+
 
 class FavoriteListView(generics.ListAPIView):
     """GET /api/favorites/ 내가 찜한 레시피 목록. 레시피 목록과 같은 모양, 최근 찜한 순"""
@@ -91,4 +102,17 @@ class FavoriteListView(generics.ListAPIView):
             Recipe.objects.filter(favorites__user=self.request.user)
             .order_by("-favorites__created_at", "-favorites__id")
             .prefetch_related("ingredients")
+        )
+
+
+class RecentRecipeListView(generics.ListAPIView):
+    """GET /api/recent-recipes/ 내가 최근 본 레시피 20개. 레시피 목록과 같은 모양, 최근 본 순"""
+
+    serializer_class = RecipeListSerializer
+
+    def get_queryset(self):
+        return (
+            Recipe.objects.filter(views__user=self.request.user)
+            .order_by("-views__viewed_at", "-views__id")
+            .prefetch_related("ingredients")[:20]
         )

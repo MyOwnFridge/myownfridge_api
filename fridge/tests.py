@@ -8,7 +8,7 @@ from django.core.management.base import CommandError
 from rest_framework.test import APITestCase
 
 from .management.commands import import_recipes
-from .models import Ingredient, Recipe, RecipeFavorite, ShoppingItem
+from .models import Ingredient, Recipe, RecipeFavorite, RecipeView, ShoppingItem
 from .recipe_parser import guess_cuisine, normalize, parse_ingredients
 
 
@@ -279,3 +279,45 @@ class RecipeFavoriteApiTests(APITestCase):
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get("/api/favorites/").status_code, 401)
         self.assertEqual(self.favorite(self.tofu), 401)
+
+
+class RecipeViewApiTests(APITestCase):
+    def setUp(self):
+        self.me = User.objects.create_user("me")
+        self.other = User.objects.create_user("other")
+        self.client.force_authenticate(self.me)
+        self.recipes = [Recipe.objects.create(source_id=str(n), title=f"요리{n}") for n in range(25)]
+
+    def view(self, recipe):
+        return self.client.post(f"/api/recipes/{recipe.id}/view/")
+
+    def test_view_count_and_recent(self):
+        first, second = self.recipes[:2]
+        self.assertEqual(self.view(first).data, {"view_count": 1})
+        self.view(second)
+        self.assertEqual(self.view(first).data, {"view_count": 2})  # 다시 보면 조회수는 오르고
+        self.assertEqual(RecipeView.objects.count(), 2)  # 기록은 새로 쌓지 않고 시간만 갱신
+        rows = self.client.get("/api/recent-recipes/").data
+        self.assertEqual([r["title"] for r in rows], ["요리0", "요리1"])  # 최근 본 것 먼저
+        self.assertEqual(rows[0]["view_count"], 2)  # 레시피 목록·상세에도 조회수가 나온다
+        self.assertEqual(self.client.get(f"/api/recipes/{first.id}/").data["view_count"], 2)
+
+    def test_recent_is_mine_and_at_most_20(self):
+        for recipe in self.recipes:
+            self.view(recipe)
+        self.client.force_authenticate(self.other)
+        self.view(self.recipes[0])
+        self.assertEqual([r["title"] for r in self.client.get("/api/recent-recipes/").data], ["요리0"])
+        self.client.force_authenticate(self.me)
+        rows = self.client.get("/api/recent-recipes/").data
+        self.assertEqual(len(rows), 20)
+        self.assertEqual(rows[0]["title"], "요리24")
+        self.assertEqual(rows[0]["view_count"], 1)
+        self.assertEqual(Recipe.objects.get(id=self.recipes[0].id).view_count, 2)  # 조회수는 모두의 합
+
+    def test_errors(self):
+        self.assertEqual(self.client.post("/api/recipes/99999/view/").status_code, 404)
+        self.assertEqual(self.client.get(f"/api/recipes/{self.recipes[0].id}/view/").status_code, 405)  # GET 은 안 됨
+        self.client.force_authenticate(None)
+        self.assertEqual(self.view(self.recipes[0]).status_code, 401)
+        self.assertEqual(self.client.get("/api/recent-recipes/").status_code, 401)
