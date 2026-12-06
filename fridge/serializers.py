@@ -4,6 +4,7 @@ from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
 from .models import Ingredient, Profile, Recipe, RecipeIngredient, ShoppingItem, expiring_soon
+from .recipe_parser import normalize
 
 
 class IngredientSerializer(serializers.ModelSerializer):
@@ -15,10 +16,15 @@ class IngredientSerializer(serializers.ModelSerializer):
 
 
 class ShoppingItemSerializer(serializers.ModelSerializer):
+    recipes = serializers.SerializerMethodField()  # 활용 가능한 레시피 (내 찜 기준, 최대 3개)
+
     class Meta:
         model = ShoppingItem
-        fields = ["id", "name", "quantity", "unit", "checked", "created_at"]
+        fields = ["id", "name", "quantity", "unit", "checked", "recipes", "created_at"]
         extra_kwargs = {"quantity": {"coerce_to_string": False}}  # 재료와 같이 "2.00" 이 아니라 2.0 으로
+
+    def get_recipes(self, item):
+        return self.context.get("recipes", {}).get(normalize(item.name), [])[:3]
 
 
 class RecipeIngredientSerializer(serializers.ModelSerializer):

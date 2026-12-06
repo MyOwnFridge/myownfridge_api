@@ -7,7 +7,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from .models import (
-    Ingredient, Profile, Recipe, RecipeFavorite, RecipeReaction, RecipeView, ShoppingItem, expiring_soon,
+    Ingredient, Profile, Recipe, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView, ShoppingItem,
+    expiring_soon,
 )
 from .recipe_parser import normalize
 from .serializers import (
@@ -93,12 +94,37 @@ class IngredientViewSet(MyDataViewSet):
         return queryset.filter(category=category) if category else queryset
 
 
+def favorite_recipes_by_ingredient(user):
+    """내가 찜한 레시피의 재료 이름 -> 그 재료를 쓰는 레시피 [{"id", "title"}] (최근 찜한 순). 쿼리 1번"""
+    rows = (RecipeIngredient.objects.filter(recipe__favorites__user=user)
+            .order_by("-recipe__favorites__created_at", "recipe_id")
+            .values_list("name", "recipe_id", "recipe__title"))
+    recipes = {}
+    for name, recipe_id, title in rows:
+        recipes.setdefault(name, []).append({"id": recipe_id, "title": title})
+    return recipes
+
+
 class ShoppingItemViewSet(MyDataViewSet):
-    """GET·POST /api/shopping-items/, PATCH /api/shopping-items/<id>/ (체크/해제)"""
+    """GET·POST /api/shopping-items/, PATCH /api/shopping-items/<id>/ (체크/해제)
+    항목마다 그 재료를 쓰는 내 찜 레시피(recipes, 최대 3개)를 같이 준다"""
 
     queryset = ShoppingItem.objects.all()  # 정렬은 모델에 정한 안 산 것 먼저
     serializer_class = ShoppingItemSerializer
     http_method_names = ["get", "post", "patch", "head", "options"]
+
+    def get_serializer_context(self):
+        return {**super().get_serializer_context(), "recipes": favorite_recipes_by_ingredient(self.request.user)}
+
+    @action(detail=False)
+    def suggestions(self, request):
+        """GET /api/shopping-items/suggestions/ : 찜한 레시피 재료 중 냉장고에 없는 것. 여러 레시피에 쓰이는 재료 먼저"""
+        fridge = {normalize(name) for name in
+                  Ingredient.objects.filter(user=request.user).values_list("name", flat=True)}
+        missing = [{"name": name, "recipes": recipes}
+                   for name, recipes in favorite_recipes_by_ingredient(request.user).items() if name not in fridge]
+        missing.sort(key=lambda row: (-len(row["recipes"]), row["name"]))
+        return Response(missing)
 
 
 class RecipeViewSet(viewsets.ReadOnlyModelViewSet):
