@@ -1,6 +1,8 @@
 """시리얼라이저: DB 데이터를 JSON으로 바꾸고, 받은 JSON이 올바른지 검사한다"""
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
+from django.db.models import Sum
+from django.utils import timezone
 from rest_framework import serializers
 
 from .models import Ingredient, Profile, Recipe, RecipeIngredient, ShoppingItem, expiring_soon
@@ -91,10 +93,21 @@ class ProfileSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source="user.username", read_only=True)
     favorite_count = serializers.SerializerMethodField()  # 저장한 레시피 수
     expiring_count = serializers.SerializerMethodField()  # 임박 재료 수
+    cooked_count = serializers.SerializerMethodField()  # 만든 요리 ("만들었어요" 누른 횟수, 전체 기간)
+    saved_ingredients_count = serializers.SerializerMethodField()  # 이번 달 아낀 재료
 
     class Meta:
         model = Profile
-        fields = ["username", "nickname", "bio", "favorite_count", "expiring_count"]
+        fields = ["username", "nickname", "bio", "favorite_count", "expiring_count",
+                  "cooked_count", "saved_ingredients_count"]
+
+    def get_cooked_count(self, profile):
+        return profile.user.recipecooked_set.count()
+
+    def get_saved_ingredients_count(self, profile):
+        month_start = timezone.localdate().replace(day=1)  # 한국 시간 기준 이번 달 1일부터
+        records = profile.user.recipecooked_set.filter(cooked_at__date__gte=month_start)
+        return records.aggregate(total=Sum("saved_ingredients"))["total"] or 0
 
     def get_favorite_count(self, profile):
         return profile.user.recipefavorite_set.count()
