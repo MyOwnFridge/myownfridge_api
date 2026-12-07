@@ -215,7 +215,7 @@ class RecipeApiTests(APITestCase):
         self.recipe.ingredients.create(name="두부", amount="1모")
 
     def test_list_and_detail(self):
-        rows = self.client.get("/api/recipes/").data
+        rows = self.client.get("/api/recipes/").data["results"]
         self.assertEqual(rows[0]["ingredients"], [{"name": "두부", "amount": "1모"}])
         detail = self.client.get(f"/api/recipes/{self.recipe.id}/").data
         self.assertEqual((detail["title"], detail["steps"]), ("두부구이", ["1. 굽는다."]))
@@ -224,10 +224,10 @@ class RecipeApiTests(APITestCase):
         Recipe.objects.filter(id=self.recipe.id).update(cuisine="한식")
         Recipe.objects.create(source_id="2", title="크림파스타", cuisine="양식")
         self.assertEqual(self.client.get(f"/api/recipes/{self.recipe.id}/").data["cuisine"], "한식")
-        self.assertEqual(len(self.client.get("/api/recipes/").data), 2)
-        rows = self.client.get("/api/recipes/", {"cuisine": "양식"}).data
+        self.assertEqual(len(self.client.get("/api/recipes/").data["results"]), 2)
+        rows = self.client.get("/api/recipes/", {"cuisine": "양식"}).data["results"]
         self.assertEqual([(r["title"], r["cuisine"]) for r in rows], [("크림파스타", "양식")])
-        self.assertEqual(self.client.get("/api/recipes/", {"cuisine": "중식"}).data, [])
+        self.assertEqual(self.client.get("/api/recipes/", {"cuisine": "중식"}).data["results"], [])
 
     def test_read_only_and_login_required(self):
         self.assertEqual(self.client.post("/api/recipes/", {"title": "x"}).status_code, 405)
@@ -282,12 +282,12 @@ class RecipeFavoriteApiTests(APITestCase):
     def test_favorite_list_and_unfavorite(self):
         for recipe in [self.tofu, self.egg, self.tofu]:  # 같은 레시피를 두 번 눌러도 하나만
             self.assertEqual(self.favorite(recipe), 201)
-        rows = self.client.get("/api/favorites/").data
+        rows = self.client.get("/api/favorites/").data["results"]
         self.assertEqual([r["title"] for r in rows], ["달걀찜", "두부구이"])  # 최근 찜한 것 먼저
         self.assertEqual(rows[1]["ingredients"], [{"name": "두부", "amount": "1모"}])  # 레시피 목록과 같은 모양
-        self.assertEqual(set(rows[0]), set(self.client.get("/api/recipes/").data[0]))
+        self.assertEqual(set(rows[0]), set(self.client.get("/api/recipes/").data["results"][0]))
         self.assertEqual(self.favorite(self.tofu, "delete"), 204)
-        self.assertEqual([r["id"] for r in self.client.get("/api/favorites/").data], [self.egg.id])
+        self.assertEqual([r["id"] for r in self.client.get("/api/favorites/").data["results"]], [self.egg.id])
 
     def test_missing_recipe(self):
         self.assertEqual(self.client.post("/api/recipes/99999/favorite/").status_code, 404)
@@ -295,11 +295,11 @@ class RecipeFavoriteApiTests(APITestCase):
 
     def test_only_my_favorites(self):
         RecipeFavorite.objects.create(user=self.other, recipe=self.tofu)
-        self.assertEqual(self.client.get("/api/favorites/").data, [])  # 남의 찜은 안 보인다
+        self.assertEqual(self.client.get("/api/favorites/").data["results"], [])  # 남의 찜은 안 보인다
         self.favorite(self.tofu, "delete")
         self.assertTrue(RecipeFavorite.objects.filter(user=self.other).exists())  # 남의 찜은 그대로
         self.favorite(self.tofu)  # 다른 사람과 같은 레시피를 찜해도 된다, 목록에 한 번만
-        self.assertEqual([r["id"] for r in self.client.get("/api/favorites/").data], [self.tofu.id])
+        self.assertEqual([r["id"] for r in self.client.get("/api/favorites/").data["results"]], [self.tofu.id])
 
     def test_login_required(self):
         self.client.force_authenticate(None)
@@ -323,7 +323,7 @@ class RecipeViewApiTests(APITestCase):
         self.view(second)
         self.assertEqual(self.view(first).data, {"view_count": 2})  # 다시 보면 조회수는 오르고
         self.assertEqual(RecipeView.objects.count(), 2)  # 기록은 새로 쌓지 않고 시간만 갱신
-        rows = self.client.get("/api/recent-recipes/").data
+        rows = self.client.get("/api/recent-recipes/").data["results"]
         self.assertEqual([r["title"] for r in rows], ["요리0", "요리1"])  # 최근 본 것 먼저
         self.assertEqual(rows[0]["view_count"], 2)  # 레시피 목록·상세에도 조회수가 나온다
         self.assertEqual(self.client.get(f"/api/recipes/{first.id}/").data["view_count"], 2)
@@ -333,10 +333,11 @@ class RecipeViewApiTests(APITestCase):
             self.view(recipe)
         self.client.force_authenticate(self.other)
         self.view(self.recipes[0])
-        self.assertEqual([r["title"] for r in self.client.get("/api/recent-recipes/").data], ["요리0"])
+        self.assertEqual([r["title"] for r in self.client.get("/api/recent-recipes/").data["results"]], ["요리0"])
         self.client.force_authenticate(self.me)
-        rows = self.client.get("/api/recent-recipes/").data
-        self.assertEqual(len(rows), 20)
+        page = self.client.get("/api/recent-recipes/").data
+        rows = page["results"]
+        self.assertEqual(page["count"], 20)  # 한 쪽에는 12개, 전체는 20개까지
         self.assertEqual(rows[0]["title"], "요리24")
         self.assertEqual(rows[0]["view_count"], 1)
         self.assertEqual(Recipe.objects.get(id=self.recipes[0].id).view_count, 2)  # 조회수는 모두의 합
@@ -379,15 +380,15 @@ class RecipeReactionApiTests(APITestCase):
         RecipeReaction.objects.create(user=self.users[1], recipe=self.b, value=1)
         RecipeReaction.objects.create(user=self.users[2], recipe=self.b, value=-1)  # 싫어요가 좋아요 1개를 상쇄: 1점
         RecipeReaction.objects.create(user=self.users[0], recipe=self.a, value=-1)  # -1점
-        with self.assertNumQueries(2):  # 레시피 수와 상관없이 레시피 1번 + 재료 1번
-            rows = self.client.get("/api/recipes/", {"ordering": "-like_score"}).data
+        with self.assertNumQueries(3):  # 레시피 수와 상관없이 개수 1번 + 레시피 1번 + 재료 1번
+            rows = self.client.get("/api/recipes/", {"ordering": "-like_score"}).data["results"]
         self.assertEqual([(r["title"], r["like_score"]) for r in rows], [("나", 1), ("다", 0), ("가", -1)])
         self.c.cuisine = "양식"
         self.c.save()
         Recipe.objects.filter(id=self.a.id).update(cuisine="양식")
-        rows = self.client.get("/api/recipes/", {"ordering": "-like_score", "cuisine": "양식"}).data
+        rows = self.client.get("/api/recipes/", {"ordering": "-like_score", "cuisine": "양식"}).data["results"]
         self.assertEqual([r["title"] for r in rows], ["다", "가"])
-        self.assertEqual([r["title"] for r in self.client.get("/api/recipes/").data], ["가", "나", "다"])  # 기본은 id 순
+        self.assertEqual([r["title"] for r in self.client.get("/api/recipes/").data["results"]], ["가", "나", "다"])  # 기본은 id 순
 
     def test_my_reaction_is_only_mine(self):
         RecipeReaction.objects.create(user=self.users[0], recipe=self.a, value=-1)
@@ -398,7 +399,7 @@ class RecipeReactionApiTests(APITestCase):
         self.client.post(f"/api/recipes/{self.a.id}/favorite/")
         self.client.post(f"/api/recipes/{self.a.id}/view/")
         for path in ["/api/favorites/", "/api/recent-recipes/", "/api/recipes/"]:  # 다른 목록에도 같이 나온다
-            row = self.client.get(path).data[0]
+            row = self.client.get(path).data["results"][0]
             self.assertEqual((row["like_score"], row["my_reaction"]), (0, 1), path)
 
     def test_bad_value_and_login(self):
@@ -507,6 +508,58 @@ class ShoppingSuggestionApiTests(APITestCase):
     def test_login_required(self):
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get("/api/shopping-items/suggestions/").status_code, 401)
+
+
+class PaginationApiTests(APITestCase):
+    def setUp(self):
+        self.me = User.objects.create_user("me")
+        self.client.force_authenticate(self.me)
+        self.recipes = [Recipe.objects.create(source_id=str(n), title=f"요리{n:02}", cuisine="한식" if n % 2 else "양식")
+                        for n in range(25)]
+
+    def get(self, path, **params):
+        response = self.client.get(path, params)
+        self.assertEqual(response.status_code, 200, (path, params))
+        return response.data
+
+    def ids(self, path, **params):
+        return [r["id"] for r in self.get(path, **params)["results"]]
+
+    def test_recipe_pages(self):
+        first = self.get("/api/recipes/")
+        self.assertEqual((first["count"], len(first["results"]), first["previous"]), (25, 12, None))  # 기본 12개
+        self.assertIn("page=2", first["next"])
+        last = self.get("/api/recipes/", page=3)
+        self.assertEqual((len(last["results"]), last["next"]), (1, None))  # 마지막 쪽
+        pages = [self.ids("/api/recipes/", page=p, page_size=4) for p in range(1, 8)]
+        self.assertEqual(sum(pages, []), [r.id for r in self.recipes])  # 쪽을 이어 붙이면 빠짐·겹침 없음
+        self.assertEqual(len(self.ids("/api/recipes/", page_size=100)), 25)  # 최대 50 (25개뿐이라 전부)
+        self.assertEqual(len(self.ids("/api/recipes/", page_size=50)), 25)
+        for page in [4, 0, "x"]:
+            self.assertEqual(self.client.get("/api/recipes/", {"page": page}).status_code, 404, page)
+
+    def test_pages_with_ordering_and_cuisine(self):
+        for n, recipe in enumerate(self.recipes[:6]):
+            RecipeReaction.objects.create(user=self.me, recipe=recipe, value=1 if n % 3 else -1)
+        params = {"ordering": "-like_score", "cuisine": "한식", "page_size": 5}
+        everything = self.ids("/api/recipes/", **{**params, "page_size": 50})
+        pages = sum((self.ids("/api/recipes/", page=p, **params) for p in [1, 2, 3]), [])
+        self.assertEqual(pages, everything)
+        self.assertEqual(len(pages), 12)
+        self.assertEqual(self.client.get("/api/recipes/", {**params, "page": 4}).status_code, 404)
+
+    def test_favorite_and_recent_pages(self):
+        for recipe in self.recipes:
+            self.client.post(f"/api/recipes/{recipe.id}/favorite/")
+            self.client.post(f"/api/recipes/{recipe.id}/view/")
+        favorites = self.get("/api/favorites/", page_size=10)
+        self.assertEqual((favorites["count"], len(favorites["results"])), (25, 10))
+        self.assertEqual(favorites["results"][0]["id"], self.recipes[-1].id)  # 최근 찜한 순
+        recent = self.get("/api/recent-recipes/", page_size=8)
+        self.assertEqual(recent["count"], 20)  # 최근 본 목록은 20개까지만
+        pages = sum((self.ids("/api/recent-recipes/", page=p, page_size=8) for p in [1, 2, 3]), [])
+        self.assertEqual(pages, [r.id for r in reversed(self.recipes[5:])])
+        self.assertEqual(self.client.get("/api/recent-recipes/", {"page": 4, "page_size": 8}).status_code, 404)
 
 
 class RecommendationApiTests(APITestCase):
