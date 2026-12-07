@@ -454,6 +454,61 @@ class MeApiTests(APITestCase):
         self.assertEqual(self.client.get("/api/me/").status_code, 401)
 
 
+class ShoppingSuggestionApiTests(APITestCase):
+    def setUp(self):
+        self.me = User.objects.create_user("me")
+        self.other = User.objects.create_user("other")
+        self.client.force_authenticate(self.me)
+        self.recipes = {}
+        for n, (title, names) in enumerate({
+            "두부구이": ["두부", "양파", "간장"],
+            "양파달걀볶음": ["달걀", "양파", "간장"],
+            "오이무침": ["오이", "고춧가루"],
+            "김치찌개": ["김치", "돼지고기"],
+        }.items()):
+            recipe = Recipe.objects.create(source_id=str(n), title=title)
+            recipe.ingredients.bulk_create(RecipeIngredient(recipe=recipe, name=name) for name in names)
+            self.recipes[title] = recipe
+
+    def favorite(self, user, *titles):
+        for title in titles:
+            RecipeFavorite.objects.create(user=user, recipe=self.recipes[title])
+
+    def test_missing_ingredients_from_favorites(self):
+        self.favorite(self.me, "두부구이", "양파달걀볶음", "오이무침")
+        self.favorite(self.other, "김치찌개")  # 남의 찜은 계산에 쓰지 않는다
+        for name in ["간장", "계란"]:  # 계란은 레시피 쪽 이름(달걀)으로 맞춰서 뺀다
+            Ingredient.objects.create(user=self.me, name=name)
+        Ingredient.objects.create(user=self.other, name="양파")  # 남의 냉장고도 쓰지 않는다
+        rows = self.client.get("/api/shopping-items/suggestions/").data
+        self.assertEqual([(r["name"], len(r["recipes"])) for r in rows],
+                         [("양파", 2), ("고춧가루", 1), ("두부", 1), ("오이", 1)])  # 여러 레시피에 쓰이는 재료 먼저
+        self.assertEqual({r["title"] for r in rows[0]["recipes"]}, {"두부구이", "양파달걀볶음"})
+        self.assertEqual(set(rows[0]["recipes"][0]), {"id", "title"})
+
+    def test_no_favorites_is_empty(self):
+        self.favorite(self.other, "두부구이")
+        self.assertEqual(self.client.get("/api/shopping-items/suggestions/").data, [])
+        ShoppingItem.objects.create(user=self.me, name="양파")
+        self.assertEqual(self.client.get("/api/shopping-items/").data[0]["recipes"], [])
+
+    def test_shopping_items_show_up_to_three_recipes(self):
+        for n in range(4):
+            recipe = Recipe.objects.create(source_id=f"x{n}", title=f"양파요리{n}")
+            recipe.ingredients.create(name="양파")
+            RecipeFavorite.objects.create(user=self.me, recipe=recipe)
+        response = self.client.post("/api/shopping-items/", {"name": "다진 양파"})  # 이름은 정리해서 비교
+        self.assertEqual(len(response.data["recipes"]), 3)
+        ShoppingItem.objects.create(user=self.me, name="우유")
+        rows = {r["name"]: r["recipes"] for r in self.client.get("/api/shopping-items/").data}
+        self.assertEqual(len(rows["다진 양파"]), 3)
+        self.assertEqual(rows["우유"], [])
+
+    def test_login_required(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get("/api/shopping-items/suggestions/").status_code, 401)
+
+
 class RecommendationApiTests(APITestCase):
     def setUp(self):
         self.me = User.objects.create_user("me")
