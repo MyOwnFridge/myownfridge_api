@@ -37,14 +37,22 @@ class RecipeListSerializer(serializers.ModelSerializer):
     ingredients = RecipeIngredientSerializer(many=True)
     # 아래 두 값은 views.with_reactions 가 레시피를 읽을 때 같이 계산해 붙인다
     like_score = serializers.IntegerField(read_only=True)  # 좋아요 수 - 싫어요 수
+    like_count = serializers.IntegerField(read_only=True)  # 좋아요 수만
     my_reaction = serializers.IntegerField(read_only=True, allow_null=True)  # 내 반응 1, -1, 없으면 null
+    is_favorite = serializers.BooleanField(read_only=True)  # 내가 찜했는지
+    tags = serializers.SerializerMethodField()
 
     class Meta:
         model = Recipe
         fields = [
             "id", "title", "image_url", "category", "cuisine", "cooking_time", "level", "view_count",
-            "like_score", "my_reaction", "ingredients",
+            "like_score", "like_count", "my_reaction", "is_favorite", "tags", "ingredients",
         ]
+
+    def get_tags(self, recipe):
+        """["한식", "김치", "초보환영"] = 나라 + 첫 번째 재료 + 난이도. 비었거나 기타인 값은 뺀다"""
+        first = next(iter(recipe.ingredients.all()), None)  # 미리 읽어 둔 재료에서 고른다 (쿼리 추가 없음)
+        return [tag for tag in [recipe.cuisine, first and first.name, recipe.level] if tag and tag != "기타"]
 
 
 class RecipeDetailSerializer(RecipeListSerializer):

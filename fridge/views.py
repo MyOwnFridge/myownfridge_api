@@ -1,4 +1,4 @@
-from django.db.models import Count, F, OuterRef, Q, Subquery, Sum
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 from rest_framework import generics, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
@@ -27,13 +27,16 @@ class PagePagination(PageNumberPagination):
 
 
 def with_reactions(recipes, user):
-    """레시피마다 점수(like_score)와 내 반응(my_reaction)을 붙인다.
-    레시피를 하나씩 세지 않고 레시피를 읽는 쿼리 하나 안에서 같이 합산한다"""
+    """레시피 카드에 필요한 점수(like_score), 좋아요 수(like_count), 내 반응(my_reaction),
+    내가 찜했는지(is_favorite)를 붙인다. 레시피를 하나씩 세지 않고 레시피를 읽는 쿼리 하나 안에서 같이 계산한다"""
     reactions = RecipeReaction.objects.filter(recipe=OuterRef("pk"))
     score = reactions.values("recipe").annotate(total=Sum("value")).values("total")
+    likes = reactions.filter(value=1).values("recipe").annotate(total=Count("id")).values("total")
     return recipes.annotate(
         like_score=Coalesce(Subquery(score), 0),
+        like_count=Coalesce(Subquery(likes), 0),
         my_reaction=Subquery(reactions.filter(user=user).values("value")[:1]),
+        is_favorite=Exists(RecipeFavorite.objects.filter(recipe=OuterRef("pk"), user=user)),
     )
 
 

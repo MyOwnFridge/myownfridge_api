@@ -510,6 +510,57 @@ class ShoppingSuggestionApiTests(APITestCase):
         self.assertEqual(self.client.get("/api/shopping-items/suggestions/").status_code, 401)
 
 
+class RecipeCardApiTests(APITestCase):
+    def setUp(self):
+        self.me = User.objects.create_user("me")
+        self.other = User.objects.create_user("other")
+        self.client.force_authenticate(self.me)
+        self.kimchi = Recipe.objects.create(source_id="1", title="김치찌개", cuisine="한식", level="초보환영")
+        for name in ["김치", "돼지고기"]:
+            self.kimchi.ingredients.create(name=name)
+        self.pasta = Recipe.objects.create(source_id="2", title="파스타", cuisine="양식")  # 식약처처럼 난이도 없음
+        self.pasta.ingredients.create(name="스파게티면")
+        self.plain = Recipe.objects.create(source_id="3", title="이름만")  # 기타, 재료·난이도 없음
+
+    def rows(self, path="/api/recipes/"):
+        return {r["id"]: r for r in self.client.get(path).data["results"]}
+
+    def test_is_favorite_is_only_mine(self):
+        RecipeFavorite.objects.create(user=self.other, recipe=self.kimchi)
+        self.assertFalse(self.rows()[self.kimchi.id]["is_favorite"])  # 남이 찜한 것은 false
+        self.client.post(f"/api/recipes/{self.pasta.id}/favorite/")
+        self.client.post(f"/api/recipes/{self.pasta.id}/view/")
+        Ingredient.objects.create(user=self.me, name="스파게티면")
+        for path in ["/api/recipes/", "/api/favorites/", "/api/recent-recipes/", "/api/recommendations/"]:
+            self.assertTrue(self.rows(path)[self.pasta.id]["is_favorite"], path)
+        self.assertTrue(self.client.get(f"/api/recipes/{self.pasta.id}/").data["is_favorite"])  # 상세에도
+        self.client.delete(f"/api/recipes/{self.pasta.id}/favorite/")
+        self.assertFalse(self.rows()[self.pasta.id]["is_favorite"])
+
+    def test_like_count_counts_only_likes(self):
+        users = [User.objects.create_user(f"u{n}") for n in range(3)]
+        for user, value in zip(users, [1, 1, -1]):
+            RecipeReaction.objects.create(user=user, recipe=self.kimchi, value=value)
+        row = self.rows()[self.kimchi.id]
+        self.assertEqual((row["like_count"], row["like_score"]), (2, 1))  # 좋아요 2, 점수는 2 - 1
+        self.assertEqual(self.rows()[self.pasta.id]["like_count"], 0)
+
+    def test_tags(self):
+        rows = self.rows()
+        self.assertEqual(rows[self.kimchi.id]["tags"], ["한식", "김치", "초보환영"])  # 나라 + 첫 재료 + 난이도
+        self.assertEqual(rows[self.pasta.id]["tags"], ["양식", "스파게티면"])  # 난이도가 없으면 뺀다
+        self.assertEqual(rows[self.plain.id]["tags"], [])  # 기타·빈 값은 태그로 안 쓴다
+        self.assertEqual(rows[self.pasta.id]["level"], "")  # 빈 값은 null 이 아니라 ""
+
+    def test_query_count_does_not_grow(self):
+        for n in range(10):
+            recipe = Recipe.objects.create(source_id=f"x{n}", title=f"요리{n}", cuisine="한식")
+            recipe.ingredients.create(name="양파")
+            RecipeFavorite.objects.create(user=self.me, recipe=recipe)
+        with self.assertNumQueries(3):  # 개수 1번 + 레시피 1번 + 재료 1번, 레시피 수와 상관없이
+            self.client.get("/api/recipes/")
+
+
 class PaginationApiTests(APITestCase):
     def setUp(self):
         self.me = User.objects.create_user("me")
