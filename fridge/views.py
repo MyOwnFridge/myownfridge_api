@@ -19,7 +19,7 @@ from .serializers import (
 
 class PagePagination(PageNumberPagination):
     """?page=2&page_size=4 로 쪽을 나눈다. 응답은 {"count", "next", "previous", "results"}.
-    없는 쪽은 404. 다른 목록(#28)도 이 설정을 같이 쓴다"""
+    없는 쪽은 404. 레시피·찜·최근 본·추천 목록이 같이 쓴다"""
 
     page_size = 12
     page_size_query_param = "page_size"
@@ -132,6 +132,7 @@ class RecipeViewSet(viewsets.ReadOnlyModelViewSet):
     ?cuisine=한식 으로 한식·양식·일식·기타만, ?ordering=-like_score 로 인기순(점수 같으면 최신 id 순)"""
 
     queryset = Recipe.objects.prefetch_related("ingredients")  # 재료를 레시피마다 따로 읽지 않고 한 번에 읽는다
+    pagination_class = PagePagination
 
     def get_queryset(self):
         recipes = with_reactions(self.queryset, self.request.user)
@@ -186,6 +187,7 @@ class FavoriteListView(generics.ListAPIView):
     """GET /api/favorites/ 내가 찜한 레시피 목록. 레시피 목록과 같은 모양, 최근 찜한 순"""
 
     serializer_class = RecipeListSerializer
+    pagination_class = PagePagination
 
     def get_queryset(self):
         return with_reactions(
@@ -200,6 +202,7 @@ class RecentRecipeListView(generics.ListAPIView):
     """GET /api/recent-recipes/ 내가 최근 본 레시피 20개. 레시피 목록과 같은 모양, 최근 본 순"""
 
     serializer_class = RecipeListSerializer
+    pagination_class = PagePagination  # 20개 안에서 쪽을 나눈다
 
     def get_queryset(self):
         return with_reactions(
