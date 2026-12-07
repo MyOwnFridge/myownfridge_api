@@ -1,7 +1,8 @@
 from django.contrib import admin
 
 from .models import (
-    Ingredient, Profile, Recipe, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView, ShoppingItem,
+    Ingredient, Profile, Recipe, RecipeCooked, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView,
+    ShoppingItem,
 )
 
 admin.site.register([Ingredient, ShoppingItem, Profile])
@@ -34,3 +35,8 @@ class RecipeViewAdmin(RecipeFavoriteAdmin):
 @admin.register(RecipeReaction)
 class RecipeReactionAdmin(RecipeFavoriteAdmin):
     list_display = ["user", "recipe", "value"]
+
+
+@admin.register(RecipeCooked)
+class RecipeCookedAdmin(RecipeFavoriteAdmin):
+    list_display = ["user", "recipe", "saved_ingredients", "cooked_at"]

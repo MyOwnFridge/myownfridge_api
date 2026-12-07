@@ -1,5 +1,6 @@
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
+from django.utils import timezone
 from rest_framework import generics, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.pagination import PageNumberPagination
@@ -7,8 +8,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from .models import (
-    Ingredient, Profile, Recipe, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView, ShoppingItem,
-    expiring_soon,
+    Ingredient, Profile, Recipe, RecipeCooked, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView,
+    ShoppingItem, expiring_soon,
 )
 from .recipe_parser import normalize
 from .serializers import (
@@ -169,6 +170,19 @@ class RecipeViewSet(viewsets.ReadOnlyModelViewSet):
         RecipeView.objects.update_or_create(user=request.user, recipe=recipe)  # 다시 보면 시간만 갱신
         recipe.refresh_from_db(fields=["view_count"])
         return Response({"view_count": recipe.view_count})
+
+    @action(detail=True, methods=["post"])
+    def cooked(self, request, pk=None):
+        """POST /api/recipes/<id>/cooked/ "만들었어요". 누를 때마다 기록 1개.
+        이 레시피 재료 중 내 냉장고에 있는(유통기한이 안 지났거나 없는) 재료 수를 아낀 재료로 같이 남긴다"""
+        recipe = self.get_object()  # 없는 레시피면 404
+        fresh = Ingredient.objects.filter(user=request.user).filter(
+            Q(expires_at__isnull=True) | Q(expires_at__gte=timezone.localdate()))
+        have = {normalize(name) for name in fresh.values_list("name", flat=True)}
+        saved = len(have & set(recipe.ingredients.values_list("name", flat=True)))
+        RecipeCooked.objects.create(user=request.user, recipe=recipe, saved_ingredients=saved)
+        cooked_count = RecipeCooked.objects.filter(user=request.user).count()
+        return Response({"saved_ingredients": saved, "cooked_count": cooked_count}, status=201)
 
     @action(detail=True, methods=["put", "delete"])
     def reaction(self, request, pk=None):

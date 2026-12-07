@@ -11,7 +11,7 @@ from rest_framework.test import APITestCase
 
 from .management.commands import import_recipes
 from .models import (
-    Ingredient, Recipe, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView, ShoppingItem,
+    Ingredient, Recipe, RecipeCooked, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView, ShoppingItem,
 )
 from .recipe_parser import guess_cuisine, normalize, parse_ingredients
 
@@ -429,7 +429,8 @@ class MeApiTests(APITestCase):
         RecipeFavorite.objects.create(user=self.me, recipe=recipe)
         RecipeFavorite.objects.create(user=self.other, recipe=recipe)
         self.assertEqual(self.client.get("/api/me/").data, {
-            "username": "me", "nickname": "me", "bio": "", "favorite_count": 1, "expiring_count": 2})
+            "username": "me", "nickname": "me", "bio": "", "favorite_count": 1, "expiring_count": 2,
+            "cooked_count": 0, "saved_ingredients_count": 0})
 
     def test_update(self):
         response = self.client.patch("/api/me/", {"nickname": "냉장고요정", "bio": "자취 3년차", "username": "hacker"})
@@ -508,6 +509,52 @@ class ShoppingSuggestionApiTests(APITestCase):
     def test_login_required(self):
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get("/api/shopping-items/suggestions/").status_code, 401)
+
+
+class CookedApiTests(APITestCase):
+    def setUp(self):
+        self.me = User.objects.create_user("me")
+        self.other = User.objects.create_user("other")
+        self.client.force_authenticate(self.me)
+        self.recipe = Recipe.objects.create(source_id="1", title="양파달걀볶음")
+        for name in ["달걀", "양파", "대파", "소금"]:
+            self.recipe.ingredients.create(name=name)
+
+    def cook(self):
+        return self.client.post(f"/api/recipes/{self.recipe.id}/cooked/")
+
+    def stats(self):
+        data = self.client.get("/api/me/").data
+        return data["cooked_count"], data["saved_ingredients_count"]
+
+    def test_cooked_counts_fresh_fridge_ingredients(self):
+        today = timezone.localdate()
+        Ingredient.objects.create(user=self.me, name="계란", expires_at=today)  # 오늘까지면 아직 먹을 수 있다 (계란 = 달걀)
+        Ingredient.objects.create(user=self.me, name="소금")  # 유통기한 없음
+        Ingredient.objects.create(user=self.me, name="양파", expires_at=today - timedelta(days=1))  # 지난 것은 아낀 게 아니다
+        Ingredient.objects.create(user=self.me, name="감자")  # 레시피에 없는 재료
+        Ingredient.objects.create(user=self.other, name="대파")  # 남의 냉장고
+        response = self.cook()
+        self.assertEqual((response.status_code, response.data), (201, {"saved_ingredients": 2, "cooked_count": 1}))
+        self.assertEqual(self.cook().data["cooked_count"], 2)  # 같은 레시피를 또 만들어도 센다
+        self.assertEqual(self.stats(), (2, 4))
+        self.assertEqual(RecipeCooked.objects.filter(user=self.me).count(), 2)
+
+    def test_saved_ingredients_only_this_month(self):
+        Ingredient.objects.create(user=self.me, name="양파")
+        self.cook()
+        self.cook()
+        last_month = timezone.localtime().replace(day=1, hour=0, minute=0) - timedelta(minutes=1)  # 지난달 마지막 날 23:59
+        RecipeCooked.objects.filter(id=RecipeCooked.objects.first().id).update(cooked_at=last_month)
+        self.assertEqual(self.stats(), (2, 1))  # 만든 요리는 전체, 아낀 재료는 이번 달만
+
+    def test_only_my_records_and_errors(self):
+        RecipeCooked.objects.create(user=self.other, recipe=self.recipe, saved_ingredients=3)
+        self.assertEqual(self.stats(), (0, 0))
+        self.assertEqual(self.client.post("/api/recipes/99999/cooked/").status_code, 404)
+        self.assertEqual(self.client.get(f"/api/recipes/{self.recipe.id}/cooked/").status_code, 405)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.cook().status_code, 401)
 
 
 class RecipeCardApiTests(APITestCase):

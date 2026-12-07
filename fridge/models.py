@@ -146,6 +146,19 @@ class RecipeReaction(models.Model):
         return f"{self.user} - {self.recipe} ({self.value})"
 
 
+class RecipeCooked(models.Model):
+    """"만들었어요" 기록. 같은 레시피를 여러 번 만들 수 있어 중복을 허용한다.
+    saved_ingredients: 누른 순간 내 냉장고에 있던(유통기한 안 지난) 이 레시피 재료 수 = 아낀 재료"""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    recipe = models.ForeignKey(Recipe, on_delete=models.CASCADE, related_name="cooked")
+    saved_ingredients = models.PositiveSmallIntegerField("아낀 재료 수", default=0)
+    cooked_at = models.DateTimeField("만든 시각", auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user} - {self.recipe}"
+
+
 class Profile(models.Model):
     """마이페이지 프로필. 처음 /api/me/ 를 부를 때 아이디를 닉네임으로 해서 만든다"""
 
