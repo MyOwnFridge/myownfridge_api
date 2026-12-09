@@ -65,14 +65,14 @@ class Recipe(models.Model):
 
     CUISINE_CHOICES = [(c, c) for c in ["한식", "양식", "일식", "기타"]]
 
-    source_id = models.CharField("원본 번호", max_length=20, unique=True)  # 농식품부는 "mafra-1" 형태
+    source_id = models.CharField("원본 번호", max_length=20, unique=True)  # 식약처 레시피 번호(RCP_SEQ)
     title = models.CharField("요리명", max_length=100)
     category = models.CharField("종류", max_length=20, blank=True)  # 반찬·국&찌개 같은 요리 종류
     cuisine = models.CharField("나라", max_length=2, choices=CUISINE_CHOICES, default="기타")
     method = models.CharField("조리법", max_length=20, blank=True)
     image_url = models.URLField("사진", blank=True)  # 농식품부 레시피는 사진이 없다
     calories = models.CharField("열량(kcal)", max_length=20, blank=True)
-    # 아래 4개는 농식품부 레시피에만 있다
+    # 난이도는 recipe_picks.py 에서 정한다. 시간·분량·요약은 식약처 원본에 없어 비어 있다
     cooking_time = models.CharField("조리 시간", max_length=20, blank=True)
     level = models.CharField("난이도", max_length=20, blank=True)
     servings = models.CharField("분량", max_length=20, blank=True)
