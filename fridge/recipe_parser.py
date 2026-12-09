@@ -44,23 +44,3 @@ def parse_ingredients(text):
                 result.setdefault(name, part[start:].strip()[:200])
     return result
 
-
-# 식약처 레시피는 나라 구분이 없어 요리 이름으로 짐작한다. 위에서부터 먼저 맞는 것을 쓴다.
-# 토마토·샐러드·롤·연어·덮밥·카레처럼 한식에도 흔한 말은 넣지 않았다
-# shortcut: 이름 키워드로 짐작하므로 틀리는 레시피가 있다, 틀린 것이 보이면 여기에 말을 더하거나 뺀다
-CUISINE_KEYWORDS = [
-    ("일식", re.compile("초밥|스시|우동|소바|돈가스|돈까스|가라아게|낫토|미소|샤브샤브|타다키|라멘|오니기리")),
-    ("양식", re.compile(
-        "파스타|스파게티|리조또|리소토|뇨끼|뇨키|라비올리|라자냐|피자|스테이크|그라탕|샌드위치|버거|카나페"
-        "|프리타타|라따뚜이|스튜|수프|스프|크로켓|베이글|파니니|퐁듀|빠에야|카프레제|또띠아|타코"
-        "|케이크|타르트|머핀|쿠키|팬케이크|무스|푸딩"
-    )),
-]
-
-
-def guess_cuisine(title):
-    """'토마토스프파스타' -> '양식', '와사비 연어초밥' -> '일식', 나머지는 '한식'"""
-    for cuisine, pattern in CUISINE_KEYWORDS:
-        if pattern.search(title):
-            return cuisine
-    return "한식"

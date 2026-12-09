@@ -27,7 +27,6 @@ DEBUG = os.environ.get("DJANGO_DEBUG", "True") == "True"
 
 # 레시피 API 인증키 (import_recipes 명령에서만 쓴다)
 FOOD_API_KEY = os.environ.get("FOOD_API_KEY", "")  # 식품의약품안전처 (식품안전나라)
-MAFRA_API_KEY = os.environ.get("MAFRA_API_KEY", "")  # 농림축산식품부 (농식품 공공데이터포털)
 
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
 
