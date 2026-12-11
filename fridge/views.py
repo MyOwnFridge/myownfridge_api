@@ -85,15 +85,19 @@ class SurveyView(generics.RetrieveUpdateAPIView):
     http_method_names = ["get", "put", "head", "options"]
 
     def get_object(self):
-        return get_object_or_404(Survey, user=self.request.user)
+        if self.request.method in ["GET", "HEAD"]:
+            return get_object_or_404(Survey, user=self.request.user)
+        # OPTIONS 는 PUT 보기 목록을 만들 때 이걸 부르는데, 404 면 보기 목록을 통째로 빼 버린다.
+        # 그래서 설문 전에는 저장하지 않은 빈 설문을 돌려준다
+        return Survey.objects.filter(user=self.request.user).first() or Survey(user=self.request.user)
 
     def update(self, request, *args, **kwargs):
-        # 처음이면 새로 만들고, 이미 답했으면 그 답을 바꾼다
-        survey = Survey.objects.filter(user=request.user).first()
-        serializer = self.get_serializer(survey, data=request.data)
+        serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        serializer.save(user=request.user)
-        return Response(serializer.data)
+        # 처음이면 새로 만들고, 이미 답했으면 바꾼다. 첫 답을 거의 동시에 두 번 보내도
+        # 찾기와 만들기를 DB 가 한 번에 처리해서 설문이 1개만 남는다 (따로 하면 하나가 중복 오류로 500)
+        survey, _ = Survey.objects.update_or_create(user=request.user, defaults=serializer.validated_data)
+        return Response(self.get_serializer(survey).data)
 
 
 class MyDataViewSet(viewsets.ModelViewSet):
