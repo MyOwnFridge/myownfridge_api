@@ -3,10 +3,11 @@ from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, viewsets
-from rest_framework.decorators import action, api_view, authentication_classes, permission_classes
+from rest_framework.decorators import action, api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 
 from .models import (
     Ingredient, Profile, Recipe, RecipeCooked, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView,
@@ -60,6 +61,7 @@ class SignupView(generics.CreateAPIView):
 @api_view(["GET"])
 @permission_classes([AllowAny])
 @authentication_classes([])  # 가입 전이라 토큰을 읽지 않는다
+@throttle_classes([AnonRateThrottle])  # 아이디를 마구 찔러 보지 못하게 같은 IP는 1분에 30번까지 (넘으면 429)
 def signup_check(request):
     """GET /api/signup/check/?username=kim 아이디 중복확인.
     쓸 수 있으면 200 {"available": true}, 이미 있거나 쓸 수 없는 아이디면 400 {"username": ["안내 문장"]}
@@ -80,7 +82,7 @@ class MeView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_object(self):
         user = self.request.user
-        return Profile.objects.get_or_create(user=user, defaults={"nickname": user.username})[0]
+        return Profile.objects.get_or_create(user=user, defaults={"nickname": user.username[:20]})[0]  # 닉네임은 20자까지
 
     def destroy(self, request, *args, **kwargs):
         # 토큰을 잠깐 빼앗긴 경우에도 계정이 지워지지 않게 비밀번호를 한 번 더 확인한다
