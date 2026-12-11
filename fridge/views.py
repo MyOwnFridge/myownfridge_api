@@ -3,7 +3,7 @@ from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, viewsets
-from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.decorators import action, api_view, authentication_classes, permission_classes
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -55,6 +55,20 @@ class SignupView(generics.CreateAPIView):
     serializer_class = SignupSerializer
     permission_classes = [AllowAny]
     authentication_classes = []  # 오래된 토큰이 헤더에 남아 있어도 가입은 되게 토큰을 읽지 않는다
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+@authentication_classes([])  # 가입 전이라 토큰을 읽지 않는다
+def signup_check(request):
+    """GET /api/signup/check/?username=kim 아이디 중복확인.
+    쓸 수 있으면 200 {"available": true}, 이미 있거나 쓸 수 없는 아이디면 400 {"username": ["안내 문장"]}
+    가입(SignupSerializer)과 같은 검사를 쓰므로 여기서 통과하면 가입에서도 아이디로는 거절되지 않는다"""
+    serializer = SignupSerializer(data={"username": request.query_params.get("username", "")})
+    serializer.is_valid()  # 비밀번호가 없다는 오류는 무시하고 아이디 오류만 본다
+    if "username" in serializer.errors:
+        return Response({"username": serializer.errors["username"]}, status=400)
+    return Response({"available": True})
 
 
 class MeView(generics.RetrieveUpdateDestroyAPIView):

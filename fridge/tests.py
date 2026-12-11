@@ -248,6 +248,27 @@ class SignupApiTests(APITestCase):
             self.assertEqual(self.client.post("/api/signup/", data).status_code, 400, data)
         self.assertEqual(User.objects.count(), 1)
 
+    def test_nickname(self):
+        account = {"username": "kim", "password": "fridge-pass-77"}
+        self.assertEqual(self.client.post("/api/signup/", {**account, "nickname": "냉장고요정"}).status_code, 201)
+        self.assertEqual(User.objects.get(username="kim").profile.nickname, "냉장고요정")
+        self.client.post("/api/signup/", {**account, "username": "lee"})
+        self.assertEqual(User.objects.get(username="lee").profile.nickname, "lee")  # 안 보내면 아이디
+        response = self.client.post("/api/signup/", {**account, "username": "park", "nickname": "가" * 21})
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(User.objects.filter(username="park").exists())  # 닉네임이 틀리면 계정도 안 생긴다
+
+    def test_username_check(self):
+        User.objects.create_user("kim")
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer 만료된-토큰")  # 로그인 없이, 오래된 토큰이 있어도 된다
+        check = lambda name: self.client.get("/api/signup/check/", {"username": name})
+        self.assertEqual(check("lee").data, {"available": True})
+        for name in ["kim", "", "공백 있음", "a" * 151]:  # 이미 있음, 빈 값, 쓸 수 없는 글자, 너무 김
+            response = check(name)
+            self.assertEqual(response.status_code, 400, name)
+            self.assertIn("username", response.data)
+        self.assertEqual(self.client.post("/api/signup/check/").status_code, 405)
+
     def test_works_with_stale_token_header(self):
         self.client.credentials(HTTP_AUTHORIZATION="Bearer 만료된-토큰")
         response = self.client.post("/api/signup/", {"username": "kim", "password": "fridge-pass-77"})

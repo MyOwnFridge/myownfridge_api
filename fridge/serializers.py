@@ -127,10 +127,15 @@ class SurveySerializer(serializers.ModelSerializer):
 class SignupSerializer(serializers.ModelSerializer):
     # 비밀번호는 받기만 하고 응답에는 넣지 않는다. 너무 짧거나 흔한 비밀번호는 거절한다
     password = serializers.CharField(write_only=True, validators=[validate_password])
+    # 닉네임은 안 보내도 된다. 안 보내면 마이페이지처럼 아이디를 닉네임으로 쓴다
+    nickname = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=20)
 
     class Meta:
         model = User
-        fields = ["id", "username", "password"]  # 같은 아이디가 이미 있으면 자동으로 거절된다
+        fields = ["id", "username", "password", "nickname"]  # 같은 아이디가 이미 있으면 자동으로 거절된다
 
     def create(self, validated_data):
-        return User.objects.create_user(**validated_data)  # 비밀번호를 그대로 두지 않고 해시로 바꿔 저장
+        nickname = validated_data.pop("nickname", "")
+        user = User.objects.create_user(**validated_data)  # 비밀번호를 그대로 두지 않고 해시로 바꿔 저장
+        Profile.objects.create(user=user, nickname=nickname or user.username)
+        return user
