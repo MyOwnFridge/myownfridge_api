@@ -735,6 +735,14 @@ class SurveyApiTests(APITestCase):
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get("/api/survey/").status_code, 401)
 
+    def test_options_has_choices_before_survey(self):
+        actions = self.client.options("/api/survey/").data["actions"]["PUT"]  # 설문 전에도 보기 목록이 온다
+        self.assertEqual(actions["experience"]["label"], "요리를 얼마나 해봤나요?")
+        self.assertEqual([c["value"] for c in actions["time"]["choices"]], [3, 2, 1, 0])
+        self.assertEqual(actions["knife"]["choices"][0]["display_name"], "완전 사무라이에요")
+        self.assertFalse(Survey.objects.exists())  # OPTIONS 만 불러서는 설문이 생기지 않는다
+        self.assertEqual(self.client.get("/api/survey/").status_code, 404)
+
     def test_level_boundaries(self):
         for score, level in [(0, "쉬움"), (3, "쉬움"), (4, "보통"), (6, "보통"), (7, "어려움"), (9, "어려움")]:
             experience = min(score, 3)
