@@ -168,3 +168,30 @@ class Profile(models.Model):
 
     def __str__(self):
         return self.nickname or str(self.user)
+
+
+class Survey(models.Model):
+    """요리 수준 설문. 답은 0~3점(보기 순서상 위가 3점)이고, 세 답을 더한 점수로 추천할 난이도를 정한다"""
+
+    EXPERIENCE_CHOICES = [
+        (3, "완전 요리사에요"), (2, "그래도 음식좀 한다는 소리 들어봤어요"),
+        (1, "요리를 해본 경험을 한 손으로 표시할 수 있어요"), (0, "완전 처음이에요"),
+    ]
+    KNIFE_CHOICES = [(3, "완전 사무라이에요"), (2, "칼질 좀 잘한다는 소리 들어봤어요"), (1, "가위정도는 쓸 줄 알아요"), (0, "완전 처음이에요")]
+    TIME_CHOICES = [(3, "1시간 이상"), (2, "40분 이하"), (1, "30분 이하"), (0, "20분 이하")]
+    LEVELS = ["쉬움", "보통", "어려움"]  # recipe_picks.py 의 난이도
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="survey")
+    experience = models.PositiveSmallIntegerField("요리를 얼마나 해봤나요?", choices=EXPERIENCE_CHOICES)
+    knife = models.PositiveSmallIntegerField("재료들을 손질할 줄 아나요?", choices=KNIFE_CHOICES)
+    time = models.PositiveSmallIntegerField("어느정도의 조리시간을 생각하고 있나요?", choices=TIME_CHOICES)
+    updated_at = models.DateTimeField("답한 시각", auto_now=True)
+
+    @property
+    def level(self):
+        """0~3점 쉬움, 4~6점 보통, 7~9점 어려움. 레시피에 조리 시간이 비어 있어 시간 답도 점수에 넣는다"""
+        score = self.experience + self.knife + self.time
+        return self.LEVELS[max(score - 1, 0) // 3]
+
+    def __str__(self):
+        return f"{self.user} - {self.level}"

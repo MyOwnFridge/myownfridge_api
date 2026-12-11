@@ -5,7 +5,7 @@ from django.db.models import Sum
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import Ingredient, Profile, Recipe, RecipeIngredient, ShoppingItem, expiring_soon
+from .models import Ingredient, Profile, Recipe, RecipeIngredient, ShoppingItem, Survey, expiring_soon
 from .recipe_parser import normalize
 
 
@@ -114,6 +114,14 @@ class ProfileSerializer(serializers.ModelSerializer):
 
     def get_expiring_count(self, profile):
         return expiring_soon(profile.user.ingredient_set).count()
+
+
+class SurveySerializer(serializers.ModelSerializer):
+    level = serializers.CharField(read_only=True)  # 세 답으로 정한 추천 난이도
+
+    class Meta:
+        model = Survey
+        fields = ["experience", "knife", "time", "level"]  # 답은 0~3 숫자. 다른 값이나 빠진 답은 400
 
 
 class SignupSerializer(serializers.ModelSerializer):
