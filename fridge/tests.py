@@ -12,6 +12,7 @@ from rest_framework.test import APITestCase
 from .management.commands import import_recipes
 from .models import (
     Ingredient, Recipe, RecipeCooked, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView, ShoppingItem,
+    Survey,
 )
 from .recipe_parser import normalize, parse_ingredients
 from .recipe_picks import PICKS
@@ -711,3 +712,49 @@ class RecommendationApiTests(APITestCase):
         self.assertEqual(len(self.get(ingredients="양파", page_size=999)["results"]), 3)  # 너무 큰 값을 보내도 오류 없이 최대 50개로 자른다
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get("/api/recommendations/").status_code, 401)
+
+
+class SurveyApiTests(APITestCase):
+    def setUp(self):
+        self.me = User.objects.create_user("me")
+        self.client.force_authenticate(self.me)
+
+    def test_answer_and_change(self):
+        self.assertEqual(self.client.get("/api/survey/").status_code, 404)  # 아직 안 했으면 404
+        answers = {"experience": 2, "knife": 1, "time": 1}
+        self.assertEqual(self.client.put("/api/survey/", answers).data, {**answers, "level": "보통"})
+        self.assertEqual(self.client.put("/api/survey/", {**answers, "knife": 3, "time": 2}).data["level"], "어려움")  # 2+3+2=7점
+        self.assertEqual(Survey.objects.count(), 1)  # 다시 답하면 새로 만들지 않고 바꾼다
+        self.assertEqual(self.client.get("/api/survey/").data["knife"], 3)
+
+    def test_invalid(self):
+        self.assertEqual(self.client.put("/api/survey/", {"experience": 4, "knife": 0, "time": 0}).status_code, 400)
+        self.assertEqual(self.client.put("/api/survey/", {"experience": 0}).status_code, 400)  # 빠진 답
+        self.assertEqual(self.client.patch("/api/survey/", {"experience": 0}).status_code, 405)
+        self.assertFalse(Survey.objects.exists())
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get("/api/survey/").status_code, 401)
+
+    def test_level_boundaries(self):
+        for score, level in [(0, "쉬움"), (3, "쉬움"), (4, "보통"), (6, "보통"), (7, "어려움"), (9, "어려움")]:
+            experience = min(score, 3)
+            knife = min(score - experience, 3)
+            survey = Survey(experience=experience, knife=knife, time=score - experience - knife)
+            self.assertEqual(survey.level, level, score)
+
+    def test_recommendations_follow_level(self):
+        for n, level in enumerate(Survey.LEVELS):
+            recipe = Recipe.objects.create(source_id=str(n), title=level, level=level)
+            RecipeIngredient.objects.create(recipe=recipe, name="양파")
+
+        def titles():
+            return [r["title"] for r in self.client.get("/api/recommendations/", {"ingredients": "양파"}).data["results"]]
+
+        self.assertEqual(titles(), ["쉬움", "보통", "어려움"])  # 설문 전에는 전부
+        Survey.objects.create(user=self.me, experience=0, knife=1, time=0)
+        self.assertEqual(titles(), ["쉬움"])
+        Survey.objects.filter(user=self.me).update(experience=3)
+        self.assertEqual(titles(), ["쉬움", "보통"])
+        other = User.objects.create_user("other")
+        Survey.objects.create(user=other, experience=3, knife=3, time=3)  # 남의 설문은 내 추천에 영향 없음
+        self.assertEqual(titles(), ["쉬움", "보통"])

@@ -1,5 +1,6 @@
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
@@ -9,12 +10,12 @@ from rest_framework.response import Response
 
 from .models import (
     Ingredient, Profile, Recipe, RecipeCooked, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView,
-    ShoppingItem, expiring_soon,
+    ShoppingItem, Survey, expiring_soon,
 )
 from .recipe_parser import normalize
 from .serializers import (
     IngredientSerializer, ProfileSerializer, ReactionSerializer, RecipeDetailSerializer, RecipeListSerializer,
-    RecommendationSerializer, ShoppingItemSerializer, SignupSerializer,
+    RecommendationSerializer, ShoppingItemSerializer, SignupSerializer, SurveySerializer,
 )
 
 
@@ -73,6 +74,26 @@ class MeView(generics.RetrieveUpdateDestroyAPIView):
             return Response({"password": ["비밀번호가 맞지 않습니다."]}, status=400)
         request.user.delete()  # 재료·장보기·찜·반응·최근 본 기록·프로필도 같이 지워진다
         return Response(status=204)
+
+
+class SurveyView(generics.RetrieveUpdateAPIView):
+    """GET /api/survey/ 내 설문 답과 추천 난이도 (아직 안 했으면 404)
+    PUT /api/survey/ {"experience": 0~3, "knife": 0~3, "time": 0~3} 처음 답하기·다시 답하기
+    보기 글자는 OPTIONS /api/survey/ 의 choices 로 볼 수 있다"""
+
+    serializer_class = SurveySerializer
+    http_method_names = ["get", "put", "head", "options"]
+
+    def get_object(self):
+        return get_object_or_404(Survey, user=self.request.user)
+
+    def update(self, request, *args, **kwargs):
+        # 처음이면 새로 만들고, 이미 답했으면 그 답을 바꾼다
+        survey = Survey.objects.filter(user=request.user).first()
+        serializer = self.get_serializer(survey, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(user=request.user)
+        return Response(serializer.data)
 
 
 class MyDataViewSet(viewsets.ModelViewSet):
@@ -240,7 +261,8 @@ class RecommendationListView(generics.ListAPIView):
     (같으면 좋아요 점수 순, 그것도 같으면 부족한 재료가 적은 순, 마지막은 id 순)
     ?ingredients=계란,양파 : 입력한 재료로 찾기. 안 보내면 내 냉장고 재료
     ?expiring=1 : 내 냉장고에서 임박 재료만 써서 찾기
-    ?exclude=피망,브로콜리 : 이 재료가 들어간 레시피는 뺀다"""
+    ?exclude=피망,브로콜리 : 이 재료가 들어간 레시피는 뺀다
+    설문(/api/survey/)을 했으면 내 추천 난이도 이하 레시피만 (쉬움이면 쉬움만, 보통이면 쉬움·보통)"""
 
     serializer_class = RecommendationSerializer
     pagination_class = PagePagination
@@ -263,6 +285,9 @@ class RecommendationListView(generics.ListAPIView):
         exclude = names_from_query(self.request.query_params.get("exclude", ""))
         if exclude:
             recipes = recipes.exclude(ingredients__name__in=exclude)
+        survey = Survey.objects.filter(user=self.request.user).first()
+        if survey:
+            recipes = recipes.filter(level__in=Survey.LEVELS[:Survey.LEVELS.index(survey.level) + 1])
         # 재료가 하나도 없으면 아무것도 겹치지 않으므로 빈 목록
         return (
             recipes.annotate(
