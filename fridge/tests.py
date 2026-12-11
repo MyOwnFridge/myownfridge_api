@@ -4,6 +4,7 @@ from io import BytesIO
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.utils import timezone
@@ -244,9 +245,47 @@ class SignupApiTests(APITestCase):
             {"username": "lee", "password": "password"},  # 너무 흔함
             {"username": "lee"},  # 비밀번호 없음
             {"username": "", "password": "fridge-pass-77"},
+            {"username": "ｋｉｍ", "password": "fridge-pass-77"},  # 전각 글자도 저장하면 kim 이라 중복
+            {"username": "fridgekim77", "password": "fridgekim77"},  # 아이디와 같은 비밀번호
         ]:
             self.assertEqual(self.client.post("/api/signup/", data).status_code, 400, data)
         self.assertEqual(User.objects.count(), 1)
+
+    def test_nickname(self):
+        account = {"username": "kim", "password": "fridge-pass-77"}
+        self.assertEqual(self.client.post("/api/signup/", {**account, "nickname": "냉장고요정"}).status_code, 201)
+        self.assertEqual(User.objects.get(username="kim").profile.nickname, "냉장고요정")
+        self.client.post("/api/signup/", {**account, "username": "lee"})
+        self.assertEqual(User.objects.get(username="lee").profile.nickname, "lee")  # 안 보내면 아이디
+        response = self.client.post("/api/signup/", {**account, "username": "park", "nickname": "가" * 21})
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(User.objects.filter(username="park").exists())  # 닉네임이 틀리면 계정도 안 생긴다
+        long_name = "a" * 30  # 아이디는 150자까지라, 닉네임(20자)에 맞게 잘라 넣는다
+        self.assertEqual(self.client.post("/api/signup/", {**account, "username": long_name}).status_code, 201)
+        self.assertEqual(User.objects.get(username=long_name).profile.nickname, "a" * 20)
+
+    def test_profile_failure_rolls_back_account(self):
+        with patch("fridge.serializers.Profile.objects.create", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                self.client.post("/api/signup/", {"username": "kim", "password": "fridge-pass-77"})
+        self.assertFalse(User.objects.filter(username="kim").exists())  # 계정만 남지 않는다
+
+    def test_username_check(self):
+        User.objects.create_user("kim")
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer 만료된-토큰")  # 로그인 없이, 오래된 토큰이 있어도 된다
+        check = lambda name: self.client.get("/api/signup/check/", {"username": name})
+        self.assertEqual(check("lee").data, {"available": True})
+        for name in ["kim", "ｋｉｍ", "", "공백 있음", "a" * 151]:  # 이미 있음, 전각 kim, 빈 값, 쓸 수 없는 글자, 너무 김
+            response = check(name)
+            self.assertEqual(response.status_code, 400, name)
+            self.assertIn("username", response.data)
+        self.assertEqual(self.client.post("/api/signup/check/").status_code, 405)
+
+    def test_username_check_throttle(self):
+        cache.clear()  # 앞 테스트에서 센 횟수를 지운다
+        codes = [self.client.get("/api/signup/check/", {"username": "lee"}).status_code for _ in range(31)]
+        self.assertEqual((codes[29], codes[30]), (200, 429))  # 1분에 30번까지
+        cache.clear()
 
     def test_works_with_stale_token_header(self):
         self.client.credentials(HTTP_AUTHORIZATION="Bearer 만료된-토큰")
@@ -418,6 +457,11 @@ class MeApiTests(APITestCase):
         self.assertEqual(self.client.get("/api/me/").data, {
             "username": "me", "nickname": "me", "bio": "", "favorite_count": 1, "expiring_count": 2,
             "cooked_count": 0, "saved_ingredients_count": 0})
+
+    def test_long_username_profile(self):
+        self.client.force_authenticate(User.objects.create_user("b" * 30))  # 프로필 없이 만든 긴 아이디
+        response = self.client.get("/api/me/")
+        self.assertEqual((response.status_code, response.data["nickname"]), (200, "b" * 20))
 
     def test_update(self):
         response = self.client.patch("/api/me/", {"nickname": "냉장고요정", "bio": "자취 3년차", "username": "hacker"})

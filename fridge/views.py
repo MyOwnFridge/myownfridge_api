@@ -3,10 +3,11 @@ from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, viewsets
-from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.decorators import action, api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 
 from .models import (
     Ingredient, Profile, Recipe, RecipeCooked, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView,
@@ -57,6 +58,21 @@ class SignupView(generics.CreateAPIView):
     authentication_classes = []  # 오래된 토큰이 헤더에 남아 있어도 가입은 되게 토큰을 읽지 않는다
 
 
+@api_view(["GET"])
+@permission_classes([AllowAny])
+@authentication_classes([])  # 가입 전이라 토큰을 읽지 않는다
+@throttle_classes([AnonRateThrottle])  # 아이디를 마구 찔러 보지 못하게 같은 IP는 1분에 30번까지 (넘으면 429)
+def signup_check(request):
+    """GET /api/signup/check/?username=kim 아이디 중복확인.
+    쓸 수 있으면 200 {"available": true}, 이미 있거나 쓸 수 없는 아이디면 400 {"username": ["안내 문장"]}
+    가입(SignupSerializer)과 같은 검사를 쓰므로 여기서 통과하면 가입에서도 아이디로는 거절되지 않는다"""
+    serializer = SignupSerializer(data={"username": request.query_params.get("username", "")})
+    serializer.is_valid()  # 비밀번호가 없다는 오류는 무시하고 아이디 오류만 본다
+    if "username" in serializer.errors:
+        return Response({"username": serializer.errors["username"]}, status=400)
+    return Response({"available": True})
+
+
 class MeView(generics.RetrieveUpdateDestroyAPIView):
     """GET /api/me/ 내 정보·통계, PATCH 닉네임·소개 수정, DELETE 회원탈퇴 {"password": "..."}
     로그아웃은 프론트가 토큰을 지우면 되므로 API 가 없다"""
@@ -66,7 +82,7 @@ class MeView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_object(self):
         user = self.request.user
-        return Profile.objects.get_or_create(user=user, defaults={"nickname": user.username})[0]
+        return Profile.objects.get_or_create(user=user, defaults={"nickname": user.username[:20]})[0]  # 닉네임은 20자까지
 
     def destroy(self, request, *args, **kwargs):
         # 토큰을 잠깐 빼앗긴 경우에도 계정이 지워지지 않게 비밀번호를 한 번 더 확인한다

@@ -1,6 +1,8 @@
 """시리얼라이저: DB 데이터를 JSON으로 바꾸고, 받은 JSON이 올바른지 검사한다"""
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 from rest_framework import serializers
@@ -125,12 +127,33 @@ class SurveySerializer(serializers.ModelSerializer):
 
 
 class SignupSerializer(serializers.ModelSerializer):
-    # 비밀번호는 받기만 하고 응답에는 넣지 않는다. 너무 짧거나 흔한 비밀번호는 거절한다
-    password = serializers.CharField(write_only=True, validators=[validate_password])
+    # 비밀번호는 받기만 하고 응답에는 넣지 않는다. 너무 짧거나 흔하거나 아이디와 비슷하면 거절한다(validate)
+    password = serializers.CharField(write_only=True)
+    # 닉네임은 안 보내도 된다. 안 보내면 마이페이지처럼 아이디를 닉네임으로 쓴다
+    nickname = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=20)
 
     class Meta:
         model = User
-        fields = ["id", "username", "password"]  # 같은 아이디가 이미 있으면 자동으로 거절된다
+        fields = ["id", "username", "password", "nickname"]  # 같은 아이디가 이미 있으면 자동으로 거절된다
+
+    def validate_username(self, value):
+        # 저장할 때 전각 ｋｉｍ 이 kim 으로 바뀌므로, 바뀐 모양으로 한 번 더 중복을 본다 (중복확인 API도 이걸 쓴다)
+        value = User.normalize_username(value)
+        if User.objects.filter(username=value).exists():
+            raise serializers.ValidationError(User._meta.get_field("username").error_messages["unique"])
+        return value
+
+    def validate(self, attrs):
+        # 아이디와 비슷한 비밀번호를 막으려면 검사할 때 아이디를 같이 알려 줘야 한다
+        try:
+            validate_password(attrs["password"], User(username=attrs["username"]))
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({"password": error.messages})
+        return attrs
 
     def create(self, validated_data):
-        return User.objects.create_user(**validated_data)  # 비밀번호를 그대로 두지 않고 해시로 바꿔 저장
+        nickname = validated_data.pop("nickname", "")
+        with transaction.atomic():  # 프로필 저장이 실패하면 계정도 만들지 않는다
+            user = User.objects.create_user(**validated_data)  # 비밀번호를 그대로 두지 않고 해시로 바꿔 저장
+            Profile.objects.create(user=user, nickname=nickname or user.username[:20])  # 닉네임은 20자까지
+        return user
