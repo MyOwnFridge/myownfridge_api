@@ -478,6 +478,42 @@ class MeApiTests(APITestCase):
         self.me = User.objects.create_user("me", password="fridge-pass-77")
         self.other = User.objects.create_user("other")
         self.client.force_authenticate(self.me)
+        cache.clear()  # 비밀번호 확인 횟수 제한(1분 5번)을 테스트마다 새로 센다
+
+    def test_password_check_throttle(self):
+        wrong = {"old_password": "틀림", "new_password": "new-fridge-88"}
+        codes = [self.client.post("/api/me/password/", wrong).status_code for _ in range(4)]
+        codes.append(self.client.delete("/api/me/", {"password": "틀림"}).status_code)  # 탈퇴와 합쳐서 센다
+        codes.append(self.client.post("/api/me/password/", wrong).status_code)
+        self.assertEqual(codes, [400] * 5 + [429])
+        self.assertEqual(self.client.delete("/api/me/", {"password": "fridge-pass-77"}).status_code, 429)
+        self.assertEqual(self.client.get("/api/me/").status_code, 200)  # 내 정보 보기는 제한 없음
+        self.client.force_authenticate(self.other)  # 다른 사용자는 따로 센다
+        self.assertEqual(self.client.post("/api/me/password/", wrong).status_code, 400)
+        self.assertTrue(User.objects.filter(id=self.me.id).exists())
+        cache.clear()
+
+    def test_change_password(self):
+        url = "/api/me/password/"
+        self.assertEqual(self.client.post(url, {"old_password": "fridge-pass-77", "new_password": "new-fridge-88"}).status_code, 204)
+        self.client.force_authenticate(None)  # 새 비밀번호로 로그인되고, 옛 비밀번호는 안 된다
+        self.assertEqual(self.client.post("/api/token/", {"username": "me", "password": "new-fridge-88"}).status_code, 200)
+        self.assertEqual(self.client.post("/api/token/", {"username": "me", "password": "fridge-pass-77"}).status_code, 401)
+        self.assertEqual(self.client.post(url, {"old_password": "new-fridge-88", "new_password": "x"}).status_code, 401)
+
+    def test_change_password_rejects(self):
+        url = "/api/me/password/"
+        for data, field in [
+            ({"old_password": "틀림", "new_password": "new-fridge-88"}, "old_password"),
+            ({"old_password": "fridge-pass-77", "new_password": "1234"}, "new_password"),  # 짧고 숫자뿐
+            ({"old_password": "fridge-pass-77", "new_password": "password"}, "new_password"),  # 너무 흔함
+            ({"old_password": "fridge-pass-77"}, "new_password"),  # 빠짐
+        ]:
+            response = self.client.post(url, data)
+            self.assertEqual(response.status_code, 400, data)
+            self.assertIn(field, response.data, data)
+        self.assertTrue(User.objects.get(id=self.me.id).check_password("fridge-pass-77"))  # 그대로
+        self.assertEqual(self.client.get(url).status_code, 405)
 
     def test_profile_and_stats(self):
         today = timezone.localdate()

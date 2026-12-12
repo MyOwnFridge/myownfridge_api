@@ -11,6 +11,7 @@ router.register("recipes", views.RecipeViewSet)
 
 urlpatterns = router.urls + [
     path("me/", views.MeView.as_view()),
+    path("me/password/", views.change_password),
     path("favorites/", views.FavoriteListView.as_view()),
     path("recent-recipes/", views.RecentRecipeListView.as_view()),
     path("recommendations/", views.RecommendationListView.as_view()),
