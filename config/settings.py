@@ -29,6 +29,12 @@ DEBUG = os.environ.get("DJANGO_DEBUG", "True") == "True"
 FOOD_API_KEY = os.environ.get("FOOD_API_KEY", "")  # 식품의약품안전처 (식품안전나라)
 
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+# 배포(Render)에서는 Render가 서버 주소(...onrender.com)를 RENDER_EXTERNAL_HOSTNAME 으로 알려 준다
+RENDER_HOST = os.environ.get("RENDER_EXTERNAL_HOSTNAME")
+if RENDER_HOST:
+    ALLOWED_HOSTS.append(RENDER_HOST)
+    CSRF_TRUSTED_ORIGINS = [f"https://{RENDER_HOST}"]  # 관리자 화면 로그인(https)이 막히지 않게
+    SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True  # Render 는 https 로만 접속하므로 쿠키도 https 에서만
 
 
 # Application definition
@@ -48,6 +54,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',  # 배포에서 관리자 화면 CSS 를 보여 준다
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -108,7 +115,10 @@ SIMPLE_JWT = {
 }
 
 # 프론트(Next.js 개발 서버)에서 오는 요청 허용
-CORS_ALLOWED_ORIGINS = ["http://localhost:3000"]
+# 배포한 프론트 주소(Vercel)는 FRONTEND_URL 에 쉼표로 적는다. 예: https://myownfridge.vercel.app
+CORS_ALLOWED_ORIGINS = ["http://localhost:3000"] + [
+    url.strip().rstrip("/") for url in os.environ.get("FRONTEND_URL", "").split(",") if url.strip()
+]
 
 
 # Password validation
@@ -146,6 +156,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'  # collectstatic 이 관리자 화면 CSS 를 모아 두는 곳 (커밋 안 함)
 
 
 # Email
