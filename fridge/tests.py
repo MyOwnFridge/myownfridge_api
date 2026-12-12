@@ -120,6 +120,20 @@ class ShoppingItemApiTests(APITestCase):
         item = ShoppingItem.objects.get(name="달걀")
         self.assertEqual(self.client.patch(f"/api/shopping-items/{item.id}/", {"name": "쇠고기"}).data["name"], "소고기")
 
+    def test_migration_normalizes_saved_names(self):
+        # 이름 정리 전에 저장된 항목도 마이그레이션이 같은 표기로 바꾼다
+        from importlib import import_module
+
+        from django.apps import apps
+
+        migration = import_module("fridge.migrations.0012_normalize_shoppingitem_names")
+        egg = ShoppingItem.objects.create(user=self.me, name="계란")
+        onion = ShoppingItem.objects.create(user=self.me, name="양파")
+        migration.normalize_names(apps, None)
+        egg.refresh_from_db()
+        onion.refresh_from_db()
+        self.assertEqual((egg.name, onion.name), ("달걀", "양파"))
+
     def test_put_in_and_take_out(self):
         item = ShoppingItem.objects.create(user=self.me, name="양파", quantity=2, unit="개")
         self.assertTrue(self.client.patch(f"/api/shopping-items/{item.id}/", {"checked": True}).data["checked"])  # 담기
