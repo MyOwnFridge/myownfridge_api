@@ -126,6 +126,25 @@ class SurveySerializer(serializers.ModelSerializer):
         fields = ["experience", "knife", "time", "level"]  # 답은 0~3 숫자. 다른 값이나 빠진 답은 400
 
 
+class PasswordChangeSerializer(serializers.Serializer):
+    """비밀번호 변경. 지금 비밀번호가 맞아야 하고, 새 비밀번호는 회원가입과 같은 규칙으로 검사한다"""
+
+    old_password = serializers.CharField(write_only=True)
+    new_password = serializers.CharField(write_only=True)
+
+    def validate_old_password(self, value):
+        if not self.context["request"].user.check_password(value):
+            raise serializers.ValidationError("비밀번호가 맞지 않습니다.")
+        return value
+
+    def validate(self, attrs):
+        try:  # 너무 짧거나 흔하거나 아이디와 비슷하면 거절 (회원가입과 같은 규칙)
+            validate_password(attrs["new_password"], self.context["request"].user)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({"new_password": error.messages})
+        return attrs
+
+
 class SignupSerializer(serializers.ModelSerializer):
     # 비밀번호는 받기만 하고 응답에는 넣지 않는다. 너무 짧거나 흔하거나 아이디와 비슷하면 거절한다(validate)
     password = serializers.CharField(write_only=True)

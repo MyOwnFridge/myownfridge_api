@@ -445,6 +445,28 @@ class MeApiTests(APITestCase):
         self.other = User.objects.create_user("other")
         self.client.force_authenticate(self.me)
 
+    def test_change_password(self):
+        url = "/api/me/password/"
+        self.assertEqual(self.client.post(url, {"old_password": "fridge-pass-77", "new_password": "new-fridge-88"}).status_code, 204)
+        self.client.force_authenticate(None)  # 새 비밀번호로 로그인되고, 옛 비밀번호는 안 된다
+        self.assertEqual(self.client.post("/api/token/", {"username": "me", "password": "new-fridge-88"}).status_code, 200)
+        self.assertEqual(self.client.post("/api/token/", {"username": "me", "password": "fridge-pass-77"}).status_code, 401)
+        self.assertEqual(self.client.post(url, {"old_password": "new-fridge-88", "new_password": "x"}).status_code, 401)
+
+    def test_change_password_rejects(self):
+        url = "/api/me/password/"
+        for data, field in [
+            ({"old_password": "틀림", "new_password": "new-fridge-88"}, "old_password"),
+            ({"old_password": "fridge-pass-77", "new_password": "1234"}, "new_password"),  # 짧고 숫자뿐
+            ({"old_password": "fridge-pass-77", "new_password": "password"}, "new_password"),  # 너무 흔함
+            ({"old_password": "fridge-pass-77"}, "new_password"),  # 빠짐
+        ]:
+            response = self.client.post(url, data)
+            self.assertEqual(response.status_code, 400, data)
+            self.assertIn(field, response.data, data)
+        self.assertTrue(User.objects.get(id=self.me.id).check_password("fridge-pass-77"))  # 그대로
+        self.assertEqual(self.client.get(url).status_code, 405)
+
     def test_profile_and_stats(self):
         today = timezone.localdate()
         for days in [-1, 0, 3, 4]:  # 어제(지남), 오늘, 3일 뒤, 4일 뒤 -> 오늘·3일 뒤만 임박

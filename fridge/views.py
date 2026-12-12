@@ -16,7 +16,7 @@ from .models import (
 from .recipe_parser import normalize
 from .serializers import (
     IngredientSerializer, ProfileSerializer, ReactionSerializer, RecipeDetailSerializer, RecipeListSerializer,
-    RecommendationSerializer, ShoppingItemSerializer, SignupSerializer, SurveySerializer,
+    PasswordChangeSerializer, RecommendationSerializer, ShoppingItemSerializer, SignupSerializer, SurveySerializer,
 )
 
 
@@ -71,6 +71,17 @@ def signup_check(request):
     if "username" in serializer.errors:
         return Response({"username": serializer.errors["username"]}, status=400)
     return Response({"available": True})
+
+
+@api_view(["POST"])
+def change_password(request):
+    """POST /api/me/password/ {"old_password", "new_password"} 비밀번호 변경. 성공 204,
+    지금 비밀번호가 틀리거나 새 비밀번호가 규칙에 안 맞으면 400 (어느 칸이 틀렸는지 칸 이름으로 알려 준다)"""
+    serializer = PasswordChangeSerializer(data=request.data, context={"request": request})
+    serializer.is_valid(raise_exception=True)
+    request.user.set_password(serializer.validated_data["new_password"])  # 해시로 바꿔 저장
+    request.user.save(update_fields=["password"])
+    return Response(status=204)
 
 
 class MeView(generics.RetrieveUpdateDestroyAPIView):
