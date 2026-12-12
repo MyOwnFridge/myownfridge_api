@@ -1,7 +1,6 @@
-from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
+from django.db.models import BooleanField, Count, Exists, F, IntegerField, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from rest_framework import generics, viewsets
 from rest_framework.decorators import action, api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.pagination import PageNumberPagination
@@ -11,7 +10,7 @@ from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
 from .models import (
     Ingredient, Profile, Recipe, RecipeCooked, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView,
-    ShoppingItem, Survey, expiring_soon,
+    ShoppingItem, Survey, expiring_soon, fresh_ingredients,
 )
 from .recipe_parser import normalize
 from .serializers import (
@@ -35,11 +34,17 @@ def with_reactions(recipes, user):
     reactions = RecipeReaction.objects.filter(recipe=OuterRef("pk"))
     score = reactions.values("recipe").annotate(total=Sum("value")).values("total")
     likes = reactions.filter(value=1).values("recipe").annotate(total=Count("id")).values("total")
+    if user.is_authenticated:
+        my_reaction = Subquery(reactions.filter(user=user).values("value")[:1])
+        is_favorite = Exists(RecipeFavorite.objects.filter(recipe=OuterRef("pk"), user=user))
+    else:  # 로그인하지 않고 레시피를 읽을 때: 내 반응·찜은 없다
+        my_reaction = Value(None, output_field=IntegerField())
+        is_favorite = Value(False, output_field=BooleanField())
     return recipes.annotate(
         like_score=Coalesce(Subquery(score), 0),
         like_count=Coalesce(Subquery(likes), 0),
-        my_reaction=Subquery(reactions.filter(user=user).values("value")[:1]),
-        is_favorite=Exists(RecipeFavorite.objects.filter(recipe=OuterRef("pk"), user=user)),
+        my_reaction=my_reaction,
+        is_favorite=is_favorite,
     )
 
 
@@ -164,6 +169,13 @@ class IngredientViewSet(MyDataViewSet):
         return queryset.filter(category=category) if category else queryset
 
 
+def missing_rows(recipes_by_name, have):
+    """{재료 이름: [레시피]} 중 가진 재료(have, 정리된 이름 집합)에 없는 것만 [{"name", "recipes"}]로. 여러 레시피에 쓰이는 재료 먼저"""
+    missing = [{"name": name, "recipes": recipes} for name, recipes in recipes_by_name.items() if name not in have]
+    missing.sort(key=lambda row: (-len(row["recipes"]), row["name"]))
+    return missing
+
+
 def favorite_recipes_by_ingredient(user):
     """내가 찜한 레시피의 재료 이름 -> 그 재료를 쓰는 레시피 [{"id", "title"}] (최근 찜한 순). 쿼리 1번"""
     rows = (RecipeIngredient.objects.filter(recipe__favorites__user=user)
@@ -188,13 +200,28 @@ class ShoppingItemViewSet(MyDataViewSet):
 
     @action(detail=False)
     def suggestions(self, request):
-        """GET /api/shopping-items/suggestions/ : 찜한 레시피 재료 중 냉장고에 없는 것. 여러 레시피에 쓰이는 재료 먼저"""
-        fridge = {normalize(name) for name in
-                  Ingredient.objects.filter(user=request.user).values_list("name", flat=True)}
-        missing = [{"name": name, "recipes": recipes}
-                   for name, recipes in favorite_recipes_by_ingredient(request.user).items() if name not in fridge]
-        missing.sort(key=lambda row: (-len(row["recipes"]), row["name"]))
-        return Response(missing)
+        """GET /api/shopping-items/suggestions/ : 찜한 레시피 재료 중 냉장고에 없는 것. 여러 레시피에 쓰이는 재료 먼저
+        유통기한이 지난 재료는 냉장고에 없는 것으로 보고 부족한 재료에 넣는다"""
+        fresh = fresh_ingredients(Ingredient.objects.filter(user=request.user))
+        fridge = {normalize(name) for name in fresh.values_list("name", flat=True)}
+        return Response(missing_rows(favorite_recipes_by_ingredient(request.user), fridge))
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+@authentication_classes([])  # 로그인하지 않고 쓰는 화면이라 토큰을 읽지 않는다
+def missing_ingredients(request):
+    """GET /api/missing-ingredients/?recipes=1,2,3&have=계란,양파 로그인하지 않았을 때의 "부족한 재료".
+    recipes = 찜한 레시피 번호(브라우저에 저장된 것, 최대 60개), have = 내 냉장고에 있는 재료 이름(브라우저에 저장된 것)
+    로그인했을 때의 /api/shopping-items/suggestions/ 와 같은 모양으로 답한다. 아무것도 저장하지 않는다"""
+    # isdigit 은 "²" 도 숫자로 봐서 int() 가 500 을 낸다. isdecimal 은 int() 로 바꿀 수 있는 글자만 통과시킨다
+    ids = [int(n) for n in request.query_params.get("recipes", "").split(",") if n.strip().isdecimal()][:60]
+    rows = (RecipeIngredient.objects.filter(recipe_id__in=ids).order_by("recipe_id")
+            .values_list("name", "recipe_id", "recipe__title"))
+    recipes = {}
+    for name, recipe_id, title in rows:
+        recipes.setdefault(name, []).append({"id": recipe_id, "title": title})
+    return Response(missing_rows(recipes, names_from_query(request.query_params.get("have", ""))))
 
 
 class RecipeViewSet(viewsets.ReadOnlyModelViewSet):
@@ -212,6 +239,12 @@ class RecipeViewSet(viewsets.ReadOnlyModelViewSet):
         if self.request.query_params.get("ordering") == "-like_score":
             recipes = recipes.order_by("-like_score", "-id")
         return recipes
+
+    def get_permissions(self):
+        # 레시피 목록·상세는 로그인하지 않아도 읽을 수 있다. 찜·좋아요·조회 기록·만들었어요는 로그인해야 한다
+        if self.action in ("list", "retrieve"):
+            return [AllowAny()]
+        return super().get_permissions()
 
     def get_serializer_class(self):
         return RecipeListSerializer if self.action == "list" else RecipeDetailSerializer
@@ -240,11 +273,11 @@ class RecipeViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=["post"])
     def cooked(self, request, pk=None):
         """POST /api/recipes/<id>/cooked/ "만들었어요". 누를 때마다 기록 1개.
-        이 레시피 재료 중 내 냉장고에 있는(유통기한이 안 지났거나 없는) 재료 수를 아낀 재료로 같이 남긴다"""
+        이 레시피 재료 중 내 냉장고에 있는 "임박" 재료(유통기한이 오늘~3일 뒤) 수를 아낀 재료로 같이 남긴다
+        (유통기한이 없거나 이미 지났거나 3일보다 많이 남은 재료는 아낀 것으로 세지 않는다)"""
         recipe = self.get_object()  # 없는 레시피면 404
-        fresh = Ingredient.objects.filter(user=request.user).filter(
-            Q(expires_at__isnull=True) | Q(expires_at__gte=timezone.localdate()))
-        have = {normalize(name) for name in fresh.values_list("name", flat=True)}
+        soon = expiring_soon(Ingredient.objects.filter(user=request.user))
+        have = {normalize(name) for name in soon.values_list("name", flat=True)}
         saved = len(have & set(recipe.ingredients.values_list("name", flat=True)))
         RecipeCooked.objects.create(user=request.user, recipe=recipe, saved_ingredients=saved)
         cooked_count = RecipeCooked.objects.filter(user=request.user).count()
@@ -316,7 +349,7 @@ class RecommendationListView(generics.ListAPIView):
         params = self.request.query_params
         if params.get("ingredients"):
             return names_from_query(params["ingredients"])
-        fridge = Ingredient.objects.filter(user=self.request.user)
+        fridge = fresh_ingredients(Ingredient.objects.filter(user=self.request.user))  # 지난 재료는 없는 것으로 본다
         if params.get("expiring") == "1":
             fridge = expiring_soon(fridge)
         return {normalize(name) for name in fridge.values_list("name", flat=True)}

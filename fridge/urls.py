@@ -15,5 +15,6 @@ urlpatterns = router.urls + [
     path("favorites/", views.FavoriteListView.as_view()),
     path("recent-recipes/", views.RecentRecipeListView.as_view()),
     path("recommendations/", views.RecommendationListView.as_view()),
+    path("missing-ingredients/", views.missing_ingredients),
     path("survey/", views.SurveyView.as_view()),
 ]
