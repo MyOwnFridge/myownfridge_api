@@ -4,10 +4,16 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.db.models import Q
 from django.utils import timezone
 
 EXPIRING_DAYS = 3  # 오늘부터 3일 안에 유통기한이 끝나는 재료를 "임박"으로 본다 (이미 지난 것은 빼고)
 SAVED_DAYS = 7  # "만들었어요"를 누를 때 유통기한이 오늘~7일 뒤인 재료를 쓰면 아낀 재료로 센다 (프론트 "유통기한 임박"과 같은 7일)
+
+
+def fresh_ingredients(ingredients):
+    """아직 쓸 수 있는 재료만 고른다 (유통기한이 없거나 오늘 이후). 유통기한이 지난 재료는 냉장고에 없는 것으로 본다"""
+    return ingredients.filter(Q(expires_at__isnull=True) | Q(expires_at__gte=timezone.localdate()))
 
 
 def expiring_soon(ingredients):

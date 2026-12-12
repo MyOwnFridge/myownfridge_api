@@ -251,11 +251,21 @@ class RecipeApiTests(APITestCase):
         self.assertEqual([(r["title"], r["cuisine"]) for r in rows], [("크림파스타", "양식")])
         self.assertEqual(self.client.get("/api/recipes/", {"cuisine": "중식"}).data["results"], [])
 
-    def test_read_only_and_login_required(self):
+    def test_read_only(self):
         self.assertEqual(self.client.post("/api/recipes/", {"title": "x"}).status_code, 405)
         self.assertEqual(self.client.delete(f"/api/recipes/{self.recipe.id}/").status_code, 405)
-        self.client.force_authenticate(None)
-        self.assertEqual(self.client.get("/api/recipes/").status_code, 401)
+
+    def test_anyone_can_read_but_only_logged_in_can_record(self):
+        self.client.force_authenticate(None)  # 로그인하지 않았다
+        rows = self.client.get("/api/recipes/").data["results"]
+        self.assertEqual((rows[0]["title"], rows[0]["my_reaction"], rows[0]["is_favorite"]), ("두부구이", None, False))
+        detail = self.client.get(f"/api/recipes/{self.recipe.id}/")
+        self.assertEqual((detail.status_code, detail.data["is_favorite"]), (200, False))
+        base = f"/api/recipes/{self.recipe.id}"
+        self.assertEqual(self.client.post(f"{base}/favorite/").status_code, 401)  # 찜·반응·조회 기록·만들었어요는 로그인해야 한다
+        self.assertEqual(self.client.put(f"{base}/reaction/", {"value": 1}).status_code, 401)
+        self.assertEqual(self.client.post(f"{base}/view/").status_code, 401)
+        self.assertEqual(self.client.post(f"{base}/cooked/").status_code, 401)
 
 
 class SignupApiTests(APITestCase):
@@ -595,6 +605,30 @@ class ShoppingSuggestionApiTests(APITestCase):
         ShoppingItem.objects.create(user=self.me, name="양파")
         self.assertEqual(self.client.get("/api/shopping-items/").data[0]["recipes"], [])
 
+    def test_expired_ingredient_counts_as_missing(self):
+        today = timezone.localdate()
+        self.favorite(self.me, "양파달걀볶음")
+        Ingredient.objects.create(user=self.me, name="양파", expires_at=today - timedelta(days=1))  # 지난 재료는 없는 것
+        Ingredient.objects.create(user=self.me, name="달걀", expires_at=today)  # 오늘까지는 아직 있다
+        Ingredient.objects.create(user=self.me, name="간장")  # 유통기한 없음도 있다
+        rows = self.client.get("/api/shopping-items/suggestions/").data
+        self.assertEqual([r["name"] for r in rows], ["양파"])
+
+    def test_missing_ingredients_without_login(self):
+        self.client.force_authenticate(None)  # 로그인하지 않고 브라우저에 저장된 찜·냉장고로 계산한다
+        ids = f"{self.recipes['두부구이'].id},{self.recipes['양파달걀볶음'].id},{self.recipes['오이무침'].id}"
+        rows = self.client.get("/api/missing-ingredients/", {"recipes": ids, "have": "간장, 계란"}).data
+        self.assertEqual([(r["name"], len(r["recipes"])) for r in rows],
+                         [("양파", 2), ("고춧가루", 1), ("두부", 1), ("오이", 1)])  # 계란=달걀, 여러 레시피에 쓰이는 재료 먼저
+        self.assertEqual(set(rows[0]["recipes"][0]), {"id", "title"})
+
+    def test_missing_ingredients_ignores_bad_input(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get("/api/missing-ingredients/").data, [])
+        self.assertEqual(self.client.get("/api/missing-ingredients/", {"recipes": "abc,,-1,99999"}).data, [])
+        rows = self.client.get("/api/missing-ingredients/", {"recipes": f"x,{self.recipes['김치찌개'].id}"}).data
+        self.assertEqual([r["name"] for r in rows], ["김치", "돼지고기"])  # 숫자가 아닌 건 무시하고 냉장고 이름이 없으면 전부 부족
+
     def test_shopping_items_show_up_to_three_recipes(self):
         for n in range(4):
             recipe = Recipe.objects.create(source_id=f"x{n}", title=f"양파요리{n}")
@@ -789,6 +823,12 @@ class RecommendationApiTests(APITestCase):
     def titles(self, **params):
         return [r["title"] for r in self.get(**params)["results"]]
 
+    def test_expired_ingredient_is_not_counted(self):
+        today = timezone.localdate()
+        Ingredient.objects.create(user=self.me, name="양파", expires_at=today - timedelta(days=1))  # 지난 재료는 없는 것
+        Ingredient.objects.create(user=self.me, name="식용유", expires_at=today)
+        rows = {r["title"]: r["match_count"] for r in self.get()["results"]}
+        self.assertEqual(rows, {"양파볶음": 1})  # 지난 양파는 세지 않아서 식용유가 든 레시피만 나온다
     def test_order_by_overlap_then_like_score(self):
         for name in ["계란", "양파", "소금"]:  # 계란은 레시피 쪽 이름(달걀)으로 맞춰서 비교
             Ingredient.objects.create(user=self.me, name=name)
