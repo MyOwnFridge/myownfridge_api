@@ -27,6 +27,11 @@ class ShoppingItemSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "quantity", "unit", "checked", "recipes", "created_at"]
         extra_kwargs = {"quantity": {"coerce_to_string": False}}  # 재료와 같이 "2.00" 이 아니라 2.0 으로
 
+    def validate_name(self, value):
+        # 레시피 재료·부족한 재료(suggestions)와 같은 이름으로 저장한다 ('계란' -> '달걀', '다진 마늘' -> '마늘')
+        # 그래야 화면에서 이미 목록에 있는 재료인지 이름만 보고 알 수 있다
+        return normalize(value)
+
     def get_recipes(self, item):
         return self.context.get("recipes", {}).get(normalize(item.name), [])[:3]
 
