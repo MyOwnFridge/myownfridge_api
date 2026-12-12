@@ -665,9 +665,9 @@ class CookedApiTests(APITestCase):
     def test_cooked_counts_fresh_fridge_ingredients(self):
         today = timezone.localdate()
         Ingredient.objects.create(user=self.me, name="계란", expires_at=today)  # 오늘까지면 아직 먹을 수 있다 (계란 = 달걀)
-        Ingredient.objects.create(user=self.me, name="대파", expires_at=today + timedelta(days=7))  # 7일 뒤까지 센다
+        Ingredient.objects.create(user=self.me, name="대파", expires_at=today + timedelta(days=3))  # 3일 뒤까지 센다
         Ingredient.objects.create(user=self.me, name="소금")  # 유통기한 없음은 아낀 게 아니다
-        Ingredient.objects.create(user=self.me, name="마늘", expires_at=today + timedelta(days=8))  # 8일 넘게 남으면 아직 임박이 아니다
+        Ingredient.objects.create(user=self.me, name="마늘", expires_at=today + timedelta(days=4))  # 3일보다 많이 남으면 아직 임박이 아니다
         Ingredient.objects.create(user=self.me, name="양파", expires_at=today - timedelta(days=1))  # 지난 것은 아낀 게 아니다
         Ingredient.objects.create(user=self.me, name="감자")  # 레시피에 없는 재료
         Ingredient.objects.create(user=self.other, name="소금", expires_at=today)  # 남의 냉장고

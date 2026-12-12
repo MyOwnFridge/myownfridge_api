@@ -1,9 +1,6 @@
-from datetime import timedelta
-
 from django.db.models import BooleanField, Count, Exists, F, IntegerField, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from rest_framework import generics, viewsets
 from rest_framework.decorators import action, api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.pagination import PageNumberPagination
@@ -13,7 +10,7 @@ from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
 from .models import (
     Ingredient, Profile, Recipe, RecipeCooked, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView,
-    SAVED_DAYS, ShoppingItem, Survey, expiring_soon, fresh_ingredients,
+    ShoppingItem, Survey, expiring_soon, fresh_ingredients,
 )
 from .recipe_parser import normalize
 from .serializers import (
@@ -276,12 +273,10 @@ class RecipeViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=["post"])
     def cooked(self, request, pk=None):
         """POST /api/recipes/<id>/cooked/ "만들었어요". 누를 때마다 기록 1개.
-        이 레시피 재료 중 내 냉장고에 있고 유통기한이 오늘~7일 뒤인 재료 수를 아낀 재료로 같이 남긴다
-        (유통기한이 없거나 이미 지났거나 7일보다 많이 남은 재료는 아낀 것으로 세지 않는다)"""
+        이 레시피 재료 중 내 냉장고에 있는 "임박" 재료(유통기한이 오늘~3일 뒤) 수를 아낀 재료로 같이 남긴다
+        (유통기한이 없거나 이미 지났거나 3일보다 많이 남은 재료는 아낀 것으로 세지 않는다)"""
         recipe = self.get_object()  # 없는 레시피면 404
-        today = timezone.localdate()
-        soon = Ingredient.objects.filter(
-            user=request.user, expires_at__range=(today, today + timedelta(days=SAVED_DAYS)))
+        soon = expiring_soon(Ingredient.objects.filter(user=request.user))
         have = {normalize(name) for name in soon.values_list("name", flat=True)}
         saved = len(have & set(recipe.ingredients.values_list("name", flat=True)))
         RecipeCooked.objects.create(user=request.user, recipe=recipe, saved_ingredients=saved)
