@@ -625,7 +625,7 @@ class ShoppingSuggestionApiTests(APITestCase):
     def test_missing_ingredients_ignores_bad_input(self):
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get("/api/missing-ingredients/").data, [])
-        self.assertEqual(self.client.get("/api/missing-ingredients/", {"recipes": "abc,,-1,99999"}).data, [])
+        self.assertEqual(self.client.get("/api/missing-ingredients/", {"recipes": "abc,,-1,99999,²"}).data, [])
         rows = self.client.get("/api/missing-ingredients/", {"recipes": f"x,{self.recipes['김치찌개'].id}"}).data
         self.assertEqual([r["name"] for r in rows], ["김치", "돼지고기"])  # 숫자가 아닌 건 무시하고 냉장고 이름이 없으면 전부 부족
 
@@ -829,6 +829,7 @@ class RecommendationApiTests(APITestCase):
         Ingredient.objects.create(user=self.me, name="식용유", expires_at=today)
         rows = {r["title"]: r["match_count"] for r in self.get()["results"]}
         self.assertEqual(rows, {"양파볶음": 1})  # 지난 양파는 세지 않아서 식용유가 든 레시피만 나온다
+
     def test_order_by_overlap_then_like_score(self):
         for name in ["계란", "양파", "소금"]:  # 계란은 레시피 쪽 이름(달걀)으로 맞춰서 비교
             Ingredient.objects.create(user=self.me, name=name)

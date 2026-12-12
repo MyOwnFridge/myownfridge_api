@@ -217,7 +217,8 @@ def missing_ingredients(request):
     """GET /api/missing-ingredients/?recipes=1,2,3&have=계란,양파 로그인하지 않았을 때의 "부족한 재료".
     recipes = 찜한 레시피 번호(브라우저에 저장된 것, 최대 60개), have = 내 냉장고에 있는 재료 이름(브라우저에 저장된 것)
     로그인했을 때의 /api/shopping-items/suggestions/ 와 같은 모양으로 답한다. 아무것도 저장하지 않는다"""
-    ids = [int(n) for n in request.query_params.get("recipes", "").split(",") if n.strip().isdigit()][:60]
+    # isdigit 은 "²" 도 숫자로 봐서 int() 가 500 을 낸다. isdecimal 은 int() 로 바꿀 수 있는 글자만 통과시킨다
+    ids = [int(n) for n in request.query_params.get("recipes", "").split(",") if n.strip().isdecimal()][:60]
     rows = (RecipeIngredient.objects.filter(recipe_id__in=ids).order_by("recipe_id")
             .values_list("name", "recipe_id", "recipe__title"))
     recipes = {}
