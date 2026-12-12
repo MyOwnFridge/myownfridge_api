@@ -631,10 +631,12 @@ class CookedApiTests(APITestCase):
     def test_cooked_counts_fresh_fridge_ingredients(self):
         today = timezone.localdate()
         Ingredient.objects.create(user=self.me, name="계란", expires_at=today)  # 오늘까지면 아직 먹을 수 있다 (계란 = 달걀)
-        Ingredient.objects.create(user=self.me, name="소금")  # 유통기한 없음
+        Ingredient.objects.create(user=self.me, name="대파", expires_at=today + timedelta(days=7))  # 7일 뒤까지 센다
+        Ingredient.objects.create(user=self.me, name="소금")  # 유통기한 없음은 아낀 게 아니다
+        Ingredient.objects.create(user=self.me, name="마늘", expires_at=today + timedelta(days=8))  # 8일 넘게 남으면 아직 임박이 아니다
         Ingredient.objects.create(user=self.me, name="양파", expires_at=today - timedelta(days=1))  # 지난 것은 아낀 게 아니다
         Ingredient.objects.create(user=self.me, name="감자")  # 레시피에 없는 재료
-        Ingredient.objects.create(user=self.other, name="대파")  # 남의 냉장고
+        Ingredient.objects.create(user=self.other, name="소금", expires_at=today)  # 남의 냉장고
         response = self.cook()
         self.assertEqual((response.status_code, response.data), (201, {"saved_ingredients": 2, "cooked_count": 1}))
         self.assertEqual(self.cook().data["cooked_count"], 2)  # 같은 레시피를 또 만들어도 센다
@@ -642,7 +644,7 @@ class CookedApiTests(APITestCase):
         self.assertEqual(RecipeCooked.objects.filter(user=self.me).count(), 2)
 
     def test_saved_ingredients_only_this_month(self):
-        Ingredient.objects.create(user=self.me, name="양파")
+        Ingredient.objects.create(user=self.me, name="양파", expires_at=timezone.localdate())
         self.cook()
         self.cook()
         last_month = timezone.localtime().replace(day=1, hour=0, minute=0) - timedelta(minutes=1)  # 지난달 마지막 날 23:59

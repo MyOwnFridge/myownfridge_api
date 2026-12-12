@@ -7,6 +7,7 @@ from django.db import models
 from django.utils import timezone
 
 EXPIRING_DAYS = 3  # 오늘부터 3일 안에 유통기한이 끝나는 재료를 "임박"으로 본다 (이미 지난 것은 빼고)
+SAVED_DAYS = 7  # "만들었어요"를 누를 때 유통기한이 오늘~7일 뒤인 재료를 쓰면 아낀 재료로 센다 (프론트 "유통기한 임박"과 같은 7일)
 
 
 def expiring_soon(ingredients):

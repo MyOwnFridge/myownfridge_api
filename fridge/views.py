@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
@@ -11,7 +13,7 @@ from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
 from .models import (
     Ingredient, Profile, Recipe, RecipeCooked, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView,
-    ShoppingItem, Survey, expiring_soon,
+    SAVED_DAYS, ShoppingItem, Survey, expiring_soon,
 )
 from .recipe_parser import normalize
 from .serializers import (
@@ -240,11 +242,13 @@ class RecipeViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=["post"])
     def cooked(self, request, pk=None):
         """POST /api/recipes/<id>/cooked/ "만들었어요". 누를 때마다 기록 1개.
-        이 레시피 재료 중 내 냉장고에 있는(유통기한이 안 지났거나 없는) 재료 수를 아낀 재료로 같이 남긴다"""
+        이 레시피 재료 중 내 냉장고에 있고 유통기한이 오늘~7일 뒤인 재료 수를 아낀 재료로 같이 남긴다
+        (유통기한이 없거나 이미 지났거나 7일보다 많이 남은 재료는 아낀 것으로 세지 않는다)"""
         recipe = self.get_object()  # 없는 레시피면 404
-        fresh = Ingredient.objects.filter(user=request.user).filter(
-            Q(expires_at__isnull=True) | Q(expires_at__gte=timezone.localdate()))
-        have = {normalize(name) for name in fresh.values_list("name", flat=True)}
+        today = timezone.localdate()
+        soon = Ingredient.objects.filter(
+            user=request.user, expires_at__range=(today, today + timedelta(days=SAVED_DAYS)))
+        have = {normalize(name) for name in soon.values_list("name", flat=True)}
         saved = len(have & set(recipe.ingredients.values_list("name", flat=True)))
         RecipeCooked.objects.create(user=request.user, recipe=recipe, saved_ingredients=saved)
         cooked_count = RecipeCooked.objects.filter(user=request.user).count()
