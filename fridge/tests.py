@@ -212,6 +212,7 @@ class ImportRecipesTests(APITestCase):
         recipe = Recipe.objects.get(source_id="1")
         self.assertEqual(dict(recipe.ingredients.values_list("name", "amount")), {"두부": "30g", "대파": "5g"})
         self.assertEqual(recipe.steps, ["1. 끓인다."])
+        self.assertEqual(recipe.image_url, "https://img")  # 원본 http 사진 주소는 https 로 저장
 
     def test_missing_pick_changes_nothing(self):
         Recipe.objects.create(source_id="mafra-1", title="농식품부 레시피")
