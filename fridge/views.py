@@ -7,7 +7,7 @@ from rest_framework.decorators import action, api_view, authentication_classes, 
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
 from .models import (
     Ingredient, Profile, Recipe, RecipeCooked, RecipeFavorite, RecipeIngredient, RecipeReaction, RecipeView,
@@ -73,7 +73,15 @@ def signup_check(request):
     return Response({"available": True})
 
 
+class PasswordCheckThrottle(UserRateThrottle):
+    """비밀번호를 확인하는 API(비밀번호 변경·회원탈퇴)는 합쳐서 같은 사용자 1분에 5번까지 (넘으면 429).
+    로그인된 토큰만 가진 사람이 지금 비밀번호를 마구 찔러 보지 못하게 한다"""
+
+    scope = "password"
+
+
 @api_view(["POST"])
+@throttle_classes([PasswordCheckThrottle])
 def change_password(request):
     """POST /api/me/password/ {"old_password", "new_password"} 비밀번호 변경. 성공 204,
     지금 비밀번호가 틀리거나 새 비밀번호가 규칙에 안 맞으면 400 (어느 칸이 틀렸는지 칸 이름으로 알려 준다)"""
@@ -81,6 +89,8 @@ def change_password(request):
     serializer.is_valid(raise_exception=True)
     request.user.set_password(serializer.validated_data["new_password"])  # 해시로 바꿔 저장
     request.user.save(update_fields=["password"])
+    # shortcut: 이미 받은 토큰(다른 기기·탭 로그인)은 만료될 때까지(access 1시간, refresh 7일) 계속 쓸 수 있다.
+    # 바꾼 순간 다른 로그인을 끊으려면 SimpleJWT 토큰 블랙리스트(token_blacklist 앱 + 마이그레이션)를 켠다
     return Response(status=204)
 
 
@@ -94,6 +104,10 @@ class MeView(generics.RetrieveUpdateDestroyAPIView):
     def get_object(self):
         user = self.request.user
         return Profile.objects.get_or_create(user=user, defaults={"nickname": user.username[:20]})[0]  # 닉네임은 20자까지
+
+    def get_throttles(self):
+        # 회원탈퇴만 비밀번호를 확인하므로 DELETE 에만 횟수 제한을 건다 (내 정보 보기·수정은 제한 없음)
+        return [PasswordCheckThrottle()] if self.request.method == "DELETE" else super().get_throttles()
 
     def destroy(self, request, *args, **kwargs):
         # 토큰을 잠깐 빼앗긴 경우에도 계정이 지워지지 않게 비밀번호를 한 번 더 확인한다

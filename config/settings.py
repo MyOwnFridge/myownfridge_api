@@ -106,7 +106,7 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticated',
     ],
     # 요청 횟수 제한. 지금은 아이디 중복확인(signup_check)만 쓴다
-    'DEFAULT_THROTTLE_RATES': {'anon': '30/minute'},
+    'DEFAULT_THROTTLE_RATES': {'anon': '30/minute', 'password': '5/minute'},
 }
 
 SIMPLE_JWT = {

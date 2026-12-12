@@ -444,6 +444,20 @@ class MeApiTests(APITestCase):
         self.me = User.objects.create_user("me", password="fridge-pass-77")
         self.other = User.objects.create_user("other")
         self.client.force_authenticate(self.me)
+        cache.clear()  # 비밀번호 확인 횟수 제한(1분 5번)을 테스트마다 새로 센다
+
+    def test_password_check_throttle(self):
+        wrong = {"old_password": "틀림", "new_password": "new-fridge-88"}
+        codes = [self.client.post("/api/me/password/", wrong).status_code for _ in range(4)]
+        codes.append(self.client.delete("/api/me/", {"password": "틀림"}).status_code)  # 탈퇴와 합쳐서 센다
+        codes.append(self.client.post("/api/me/password/", wrong).status_code)
+        self.assertEqual(codes, [400] * 5 + [429])
+        self.assertEqual(self.client.delete("/api/me/", {"password": "fridge-pass-77"}).status_code, 429)
+        self.assertEqual(self.client.get("/api/me/").status_code, 200)  # 내 정보 보기는 제한 없음
+        self.client.force_authenticate(self.other)  # 다른 사용자는 따로 센다
+        self.assertEqual(self.client.post("/api/me/password/", wrong).status_code, 400)
+        self.assertTrue(User.objects.filter(id=self.me.id).exists())
+        cache.clear()
 
     def test_change_password(self):
         url = "/api/me/password/"
