@@ -1,4 +1,4 @@
-from django.db.models import BooleanField, Count, Exists, F, IntegerField, OuterRef, Q, Subquery, Sum, Value
+from django.db.models import BooleanField, Count, Exists, F, IntegerField, Max, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, viewsets
@@ -327,6 +327,22 @@ class RecentRecipeListView(generics.ListAPIView):
             .prefetch_related("ingredients"),
             self.request.user,
         )[:20]
+
+
+class CookedRecipeListView(generics.ListAPIView):
+    """GET /api/cooked-recipes/ 내가 "만들었어요"를 누른 레시피. 같은 레시피는 한 번만, 마지막으로 만든 순"""
+
+    serializer_class = RecipeListSerializer
+    pagination_class = PagePagination
+
+    def get_queryset(self):
+        return with_reactions(
+            Recipe.objects.filter(cooked__user=self.request.user)
+            .annotate(last_cooked=Max("cooked__cooked_at"))
+            .order_by("-last_cooked", "-id")
+            .prefetch_related("ingredients"),
+            self.request.user,
+        )
 
 
 def names_from_query(value):

@@ -398,6 +398,16 @@ class RecipeViewApiTests(APITestCase):
         self.assertEqual(rows[0]["view_count"], 2)  # 레시피 목록·상세에도 조회수가 나온다
         self.assertEqual(self.client.get(f"/api/recipes/{first.id}/").data["view_count"], 2)
 
+    def test_cooked_recipes_once_each_latest_first_mine_only(self):
+        a, b = self.recipes[:2]
+        for r in (a, b, a):  # a를 두 번 만들어도 목록에는 한 번, 마지막에 만든 a가 먼저
+            self.client.post(f"/api/recipes/{r.id}/cooked/")
+        self.client.force_authenticate(self.other)
+        self.client.post(f"/api/recipes/{self.recipes[2].id}/cooked/")
+        self.client.force_authenticate(self.me)
+        rows = self.client.get("/api/cooked-recipes/").data["results"]
+        self.assertEqual([r["title"] for r in rows], ["요리0", "요리1"])
+
     def test_recent_is_mine_and_at_most_20(self):
         for recipe in self.recipes:
             self.view(recipe)
