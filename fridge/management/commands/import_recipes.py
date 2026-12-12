@@ -66,7 +66,8 @@ def import_food_safety(key):
             cuisine=cuisine,
             level=level,
             method=row['RCP_WAY2'],
-            image_url=row['ATT_FILE_NO_MAIN'],
+            # 원본은 http 가 섞여 있다. https 배포 화면에서 막히지 않게 https 로 저장한다 (식약처 사진은 https 로도 열린다)
+            image_url=re.sub(r'^http://', 'https://', row['ATT_FILE_NO_MAIN']),
             calories=row['INFO_ENG'],
             ingredients_text=row['RCP_PARTS_DTLS'],
             steps=[step for step in steps if step],
