@@ -113,6 +113,39 @@ class ShoppingItemApiTests(APITestCase):
         onion.refresh_from_db()
         self.assertEqual(float(onion.quantity), 1.5)
 
+    def test_name_saved_like_recipe_ingredients(self):
+        # 부족한 재료 목록(suggestions)과 같은 이름이어야 화면이 중복으로 넣지 않는다
+        recipe = Recipe.objects.create(source_id="1", title="재료 많은 요리")
+        for name in ["달걀", "마늘", "소고기"]:
+            recipe.ingredients.create(name=name)
+        self.assertEqual(self.client.post("/api/shopping-items/", {"name": "계란"}).data["name"], "달걀")
+        self.assertEqual(self.client.post("/api/shopping-items/", {"name": "다진 마늘"}).data["name"], "마늘")
+        item = ShoppingItem.objects.get(name="달걀")
+        self.assertEqual(self.client.patch(f"/api/shopping-items/{item.id}/", {"name": "쇠고기"}).data["name"], "소고기")
+        # 레시피 재료에 없는 이름은 띄어쓰기를 살려 그대로 저장한다
+        self.assertEqual(self.client.post("/api/shopping-items/", {"name": " 양파  큰것 "}).data["name"], "양파 큰것")
+        # 기호만 보내면 빈 이름이 되므로 거절한다
+        for bad in [".", "-", "·"]:
+            response = self.client.post("/api/shopping-items/", {"name": bad})
+            self.assertEqual(response.status_code, 400, bad)
+            self.assertEqual(response.data["name"], ["재료 이름을 입력해 주세요."])
+
+    def test_migration_normalizes_saved_names(self):
+        # 이름 정리 전에 저장된 항목도 마이그레이션이 같은 표기로 바꾼다
+        from importlib import import_module
+
+        from django.apps import apps
+
+        migration = import_module("fridge.migrations.0012_normalize_shoppingitem_names")
+        Recipe.objects.create(source_id="1", title="달걀찜").ingredients.create(name="달걀")
+        names = ["계란", "양파", "양파 큰것", "."]
+        items = [ShoppingItem.objects.create(user=self.me, name=name) for name in names]
+        migration.normalize_names(apps, None)
+        for item in items:
+            item.refresh_from_db()
+        # 레시피 재료에 있는 이름으로만 바뀌고, 빈 이름이 되는 "." 는 그대로 남는다
+        self.assertEqual([i.name for i in items], ["달걀", "양파", "양파 큰것", "."])
+
     def test_put_in_and_take_out(self):
         item = ShoppingItem.objects.create(user=self.me, name="양파", quantity=2, unit="개")
         self.assertTrue(self.client.patch(f"/api/shopping-items/{item.id}/", {"checked": True}).data["checked"])  # 담기
@@ -530,11 +563,11 @@ class ShoppingSuggestionApiTests(APITestCase):
             recipe = Recipe.objects.create(source_id=f"x{n}", title=f"양파요리{n}")
             recipe.ingredients.create(name="양파")
             RecipeFavorite.objects.create(user=self.me, recipe=recipe)
-        response = self.client.post("/api/shopping-items/", {"name": "다진 양파"})  # 이름은 정리해서 비교
+        response = self.client.post("/api/shopping-items/", {"name": "다진 양파"})  # 정리된 이름 '양파'로 저장된다
         self.assertEqual(len(response.data["recipes"]), 3)
         ShoppingItem.objects.create(user=self.me, name="우유")
         rows = {r["name"]: r["recipes"] for r in self.client.get("/api/shopping-items/").data}
-        self.assertEqual(len(rows["다진 양파"]), 3)
+        self.assertEqual(len(rows["양파"]), 3)
         self.assertEqual(rows["우유"], [])
 
     def test_login_required(self):
