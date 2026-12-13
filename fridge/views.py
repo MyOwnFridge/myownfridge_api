@@ -63,10 +63,41 @@ class SignupView(generics.CreateAPIView):
     authentication_classes = []  # 오래된 토큰이 헤더에 남아 있어도 가입은 되게 토큰을 읽지 않는다
 
 
+class ClientIPMixin:
+    """횟수를 셀 때 쓰는 손님 IP. Render 앞의 Cloudflare 가 넣어 주는 CF-Connecting-IP 를 쓴다.
+    X-Forwarded-For 는 손님이 마음대로 적어 보낼 수 있어서(Render 는 뒤에 덧붙이기만 한다) 믿지 않는다.
+    손님이 CF-Connecting-IP 를 직접 보내면 Cloudflare 가 403 으로 막는다. 내 컴퓨터(Cloudflare 없음)는 REMOTE_ADDR"""
+
+    def get_ident(self, request):
+        # shortcut: Cloudflare 를 거치지 않고 서버에 바로 붙으면 이 헤더도 위조된다. 직접 도메인·다른 호스팅으로 옮기면 다시 본다
+        return request.headers.get("CF-Connecting-IP") or request.META.get("REMOTE_ADDR")
+
+
+class AnonThrottle(ClientIPMixin, AnonRateThrottle):
+    """로그인 없이 쓰는 API: 같은 IP 1분에 30번까지"""
+
+
+class LoginThrottle(ClientIPMixin, AnonRateThrottle):
+    """로그인: 같은 IP + 같은 아이디는 1분에 10번까지 (넘으면 429). 한 계정의 비밀번호를 마구 넣어 보지 못하게 한다.
+    아이디까지 같이 세서, 학교 와이파이처럼 IP를 같이 쓰는 다른 사람은 막히지 않는다"""
+
+    scope = "login"
+
+    def get_cache_key(self, request, view):
+        username = str(request.data.get("username", "")).strip().lower()[:150]
+        return self.cache_format % {"scope": self.scope, "ident": f"{self.get_ident(request)}:{username}"}
+
+
+class SignupThrottle(ClientIPMixin, AnonRateThrottle):
+    """회원가입: 같은 IP 1분에 20번까지. 계정을 마구 만들지 못하게 한다 (로그인과 따로 센다)"""
+
+    scope = "signup"
+
+
 @api_view(["GET"])
 @permission_classes([AllowAny])
 @authentication_classes([])  # 가입 전이라 토큰을 읽지 않는다
-@throttle_classes([AnonRateThrottle])  # 아이디를 마구 찔러 보지 못하게 같은 IP는 1분에 30번까지 (넘으면 429)
+@throttle_classes([AnonThrottle])  # 아이디를 마구 찔러 보지 못하게 같은 IP는 1분에 30번까지 (넘으면 429)
 def signup_check(request):
     """GET /api/signup/check/?username=kim 아이디 중복확인.
     쓸 수 있으면 200 {"available": true}, 이미 있거나 쓸 수 없는 아이디면 400 {"username": ["안내 문장"]}
@@ -78,7 +109,7 @@ def signup_check(request):
     return Response({"available": True})
 
 
-class PasswordCheckThrottle(UserRateThrottle):
+class PasswordCheckThrottle(ClientIPMixin, UserRateThrottle):
     """비밀번호를 확인하는 API(비밀번호 변경·회원탈퇴)는 합쳐서 같은 사용자 1분에 5번까지 (넘으면 429).
     로그인된 토큰만 가진 사람이 지금 비밀번호를 마구 찔러 보지 못하게 한다"""
 

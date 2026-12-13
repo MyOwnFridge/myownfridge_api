@@ -269,6 +269,9 @@ class RecipeApiTests(APITestCase):
 
 
 class SignupApiTests(APITestCase):
+    def setUp(self):
+        cache.clear()  # 로그인·가입 횟수 제한(1분 10번)을 테스트마다 새로 센다
+
     def test_signup_then_login(self):
         account = {"username": "kim", "password": "fridge-pass-77"}
         response = self.client.post("/api/signup/", account)
@@ -329,6 +332,26 @@ class SignupApiTests(APITestCase):
         cache.clear()  # 앞 테스트에서 센 횟수를 지운다
         codes = [self.client.get("/api/signup/check/", {"username": "lee"}).status_code for _ in range(31)]
         self.assertEqual((codes[29], codes[30]), (200, 429))  # 1분에 30번까지
+        cache.clear()
+
+    def test_login_throttle(self):
+        User.objects.create_user("kim", password="fridge-pass-77")
+        login = lambda name, ip, **headers: self.client.post(
+            "/api/token/", {"username": name, "password": "wrong"}, HTTP_CF_CONNECTING_IP=ip, **headers).status_code
+        # X-Forwarded-For 를 매번 바꿔도 같은 손님으로 센다 (위조로 피할 수 없다)
+        codes = [login("kim", "1.1.1.1", HTTP_X_FORWARDED_FOR=f"9.9.9.{i}") for i in range(11)]
+        self.assertEqual((codes[9], codes[10]), (401, 429))  # 같은 IP·같은 아이디는 1분에 10번까지
+        self.assertEqual(login("lee", "1.1.1.1"), 401)  # 같은 IP 라도 다른 아이디는 안 막힌다 (학교 와이파이)
+        self.assertEqual(login("kim", "2.2.2.2"), 401)  # 다른 IP 도 안 막힌다
+        self.assertEqual(self.client.post("/api/signup/", {"username": "lee", "password": "fridge-pass-77"},
+                                          HTTP_CF_CONNECTING_IP="1.1.1.1").status_code, 201)  # 가입은 따로 센다
+        cache.clear()
+
+    def test_signup_throttle(self):
+        with patch("fridge.views.SignupThrottle.get_rate", return_value="2/minute"):  # 20번 가입은 느려서 한도만 줄여 본다
+            codes = [self.client.post("/api/signup/", {"username": f"user{i}", "password": "fridge-pass-77"}).status_code
+                     for i in range(3)]
+        self.assertEqual(codes, [201, 201, 429])
         cache.clear()
 
     def test_works_with_stale_token_header(self):
