@@ -78,6 +78,12 @@ def signup_check(request):
     return Response({"available": True})
 
 
+class LoginThrottle(AnonRateThrottle):
+    """로그인·회원가입: 비밀번호를 마구 넣어 보지 못하게 같은 IP는 1분에 10번까지 (넘으면 429)"""
+
+    scope = "login"
+
+
 class PasswordCheckThrottle(UserRateThrottle):
     """비밀번호를 확인하는 API(비밀번호 변경·회원탈퇴)는 합쳐서 같은 사용자 1분에 5번까지 (넘으면 429).
     로그인된 토큰만 가진 사람이 지금 비밀번호를 마구 찔러 보지 못하게 한다"""

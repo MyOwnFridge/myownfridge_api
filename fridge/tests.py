@@ -269,6 +269,9 @@ class RecipeApiTests(APITestCase):
 
 
 class SignupApiTests(APITestCase):
+    def setUp(self):
+        cache.clear()  # 로그인·가입 횟수 제한(1분 10번)을 테스트마다 새로 센다
+
     def test_signup_then_login(self):
         account = {"username": "kim", "password": "fridge-pass-77"}
         response = self.client.post("/api/signup/", account)
@@ -329,6 +332,13 @@ class SignupApiTests(APITestCase):
         cache.clear()  # 앞 테스트에서 센 횟수를 지운다
         codes = [self.client.get("/api/signup/check/", {"username": "lee"}).status_code for _ in range(31)]
         self.assertEqual((codes[29], codes[30]), (200, 429))  # 1분에 30번까지
+        cache.clear()
+
+    def test_login_throttle(self):
+        User.objects.create_user("kim", password="fridge-pass-77")
+        codes = [self.client.post("/api/token/", {"username": "kim", "password": f"wrong-{i}"}).status_code for i in range(11)]
+        self.assertEqual((codes[9], codes[10]), (401, 429))  # 틀린 비밀번호는 1분에 10번까지
+        self.assertEqual(self.client.post("/api/signup/", {"username": "lee", "password": "fridge-pass-77"}).status_code, 429)
         cache.clear()
 
     def test_works_with_stale_token_header(self):

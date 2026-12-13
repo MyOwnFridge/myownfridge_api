@@ -29,7 +29,7 @@ PostgreSQL에 DB를 하나 만든다 (pgAdmin 또는 아래 명령, 비밀번호
 ```
 
 - http://localhost:8000/api/health/ → `{"status": "ok"}` 이면 성공
-- http://localhost:8000/admin/ → 관리자 화면 (데이터 직접 보기·넣기)
+- http://localhost:8000/admin/ → 관리자 화면 (데이터 직접 보기·넣기). 배포에서는 Render 환경변수 `DJANGO_ADMIN_URL` 주소로 바뀌고 /admin/ 은 404
 
 ### 테스트 데이터 넣기
 

@@ -35,6 +35,8 @@ if RENDER_HOST:
     ALLOWED_HOSTS.append(RENDER_HOST)
     CSRF_TRUSTED_ORIGINS = [f"https://{RENDER_HOST}"]  # 관리자 화면 로그인(https)이 막히지 않게
     SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True  # Render 는 https 로만 접속하므로 쿠키도 https 에서만
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")  # Render 가 앞에서 https 를 풀어 주므로 그걸 믿는다
+    SECURE_HSTS_SECONDS = 60 * 60 * 24 * 30  # 브라우저가 30일 동안 http 로는 아예 안 붙게
 
 
 # Application definition
@@ -105,8 +107,8 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
     ],
-    # 요청 횟수 제한. 지금은 아이디 중복확인(signup_check)만 쓴다
-    'DEFAULT_THROTTLE_RATES': {'anon': '30/minute', 'password': '5/minute'},
+    # 요청 횟수 제한. anon: 아이디 중복확인, password: 비밀번호 확인, login: 로그인·회원가입
+    'DEFAULT_THROTTLE_RATES': {'anon': '30/minute', 'password': '5/minute', 'login': '10/minute'},
 }
 
 SIMPLE_JWT = {

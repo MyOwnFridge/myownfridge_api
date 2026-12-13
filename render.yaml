@@ -33,3 +33,5 @@ services:
         sync: false  # Vercel 주소가 나오면 Render 화면에서 직접 넣는다
       - key: FOOD_API_KEY
         sync: false  # 레시피를 다시 받을 때만 필요. 키는 Render 화면에서 직접 넣는다
+      - key: DJANGO_ADMIN_URL
+        sync: false  # 관리자 화면 주소(예: 아무도-모를-글자/). 끝에 / 필수. 안 넣으면 /admin/
