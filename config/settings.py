@@ -107,8 +107,9 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
     ],
-    # 요청 횟수 제한. anon: 아이디 중복확인, password: 비밀번호 확인, login: 로그인·회원가입
-    'DEFAULT_THROTTLE_RATES': {'anon': '30/minute', 'password': '5/minute', 'login': '10/minute'},
+    # 요청 횟수 제한. anon: 아이디 중복확인, password: 비밀번호 확인, login: 로그인(IP+아이디), signup: 회원가입
+    # shortcut: 횟수는 서버 메모리(기본 LocMemCache)에 센다. gunicorn 워커가 1개(기본)라 맞지만, 워커를 늘리면 DB·Redis 캐시로 바꾼다
+    'DEFAULT_THROTTLE_RATES': {'anon': '30/minute', 'password': '5/minute', 'login': '10/minute', 'signup': '20/minute'},
 }
 
 SIMPLE_JWT = {
